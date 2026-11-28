@@ -2,7 +2,7 @@
 
 ### Breaking changes
 
-- Unqualified constructors now accept raw field values and return plain objects. Migrate v9 field-result definitions to the corresponding `Boxed` constructors and types.
+- Plain-value constructors accept raw field values and return plain objects. Boxed constructors accept field results and return a `PojoHost`.
 - Constructor input defaults to `undefined`. Builds with a declared required input now require an argument in TypeScript.
 
 ### Features
