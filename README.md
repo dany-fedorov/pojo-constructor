@@ -1,385 +1,176 @@
 # POJO Constructor
 
-![Jest coverage](https://raw.githubusercontent.com/dany-fedorov/pojo-constructor/main/badges/coverage-jest%20coverage.svg)
-[![semantic-release: angular](https://img.shields.io/badge/semantic--release-angular-e10079?logo=semantic-release)](https://github.com/semantic-release/semantic-release)
-[![Code Style by Prettier](https://img.shields.io/badge/code_style-prettier-ff69b4.svg)](https://github.com/prettier/prettier)
-[![Package License MIT](https://img.shields.io/npm/l/pojo-constructor.svg)](https://www.npmjs.org/package/pojo-constructor)
-[![Npm Version](https://img.shields.io/npm/v/pojo-constructor.svg)](https://www.npmjs.org/package/pojo-constructor)
+Build a TypeScript object one field at a time. In this tenant-settings demonstration, Acme sets its request budget to zero, disables audit logging, and inherits the service's enabled tools. Three independently defined fields share one policy read. The result records why the budget is zero.
 
-Configuration as code helper for TypeScript - write own constructor for each property, sync or async.
+```text
+{"tenant":"acme","settings":{"auditLogging":false,"enabledTools":["search"],"requestBudget":0},"requestBudgetSource":"tenant policy","policyReads":1}
+{"tenant":"birch","settings":{"auditLogging":true,"enabledTools":[],"requestBudget":100},"requestBudgetSource":"service default","policyReads":1}
+```
 
-A setup like this allows you to focus on individual properties of configuration object, which is
-useful when
-single property can control complicated behaviour and selecting a proper value for it should be a maintainable piece of
-code.
+## Run the tenant example
 
-Example use cases
+From a checkout, use Node.js 24.20.0 and npm 11, the toolchain used to build and test the package.
 
-- Maintaining configuration for server-side application code
-- Building options for a complex JS class
+```sh
+npm ci
+npm run ts-file -- ./examples/example-13-tenant-settings.ts
+```
 
-* [Examples](#examples)
-    * [1. Simple server-side config, sync mode](#1-simple-server-side-config-sync-mode)
-    * [2. Server-side config with feature flags, async mode](#2-server-side-config-with-feature-flags-async-mode)
-    * [3. Using combined sync + async mode declaration](#3-using-combined-sync--async-mode-declaration)
-    * [4. Optional properties vs undefined value](#4-optional-properties-vs-undefined-value)
-    * [5. Using cache](#5-using-cache)
-* [API](#api)
-    * [PojoConstructorSync](#pojoconstructorsync)
-    * [PojoConstructorAsync](#pojoconstructorasync)
-    * [PojoConstructorSyncAndAsync](#pojoconstructorsyncandasync)
-* [Links](#links)
-    * [GitHub](#github)
-    * [Npm](#npm)
+The example runs offline after installation. It injects a local policy loader, counts its reads, and builds settings for Acme and Birch in succession. The service uses its default for each missing policy setting. An explicit `0`, `false`, or empty array wins. [Full runnable example](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/example-13-tenant-settings.ts)
 
-# Examples
-
-## 1. [Simple server-side config, sync mode](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/example-1-simple-server-side-config-sync-mode.ts)
-
-<sub>(Run with `npm run ts-file ./examples/example-1-simple-server-side-config-sync-mode.ts`)</sub>
+Install the library with `npm install pojo-constructor`. Use `definePojo` with an explicit field schema that includes public fields and internal dependencies. This example composes the budget rule with a policy loader supplied by the application.
 
 ```typescript
-/*
- * Use TypeScript to make configuration type safe.
- */
-type AppCfg = {
-  appName: string;
-  listenOnPort: number;
-  thirdPartyApiEndpoint: string;
-};
+import { definePojo, type PojoDefinitions } from 'pojo-constructor';
 
-type Env = 'dev' | 'staging' | 'production';
+type Source = 'service default' | 'tenant policy';
+type Policy = { requestBudget?: number };
+type Fields = { requestBudget: number; tenantPolicy: Policy };
+type Definitions = PojoDefinitions<Fields, string, Source>;
 
-/**
- * Define configuration properties in methods.
- */
-const appCfgCtor = new PojoConstructorSync<AppCfg, Env>({
-  appName(env: Env) {
-    return { value: `awesome-app-in-${env}` };
-  },
+const budgetFields = {
+  requestBudget: (_, { cache }) => ({
+    async: async () => {
+      const { value: policy } = await cache.tenantPolicy().async();
+      return policy.requestBudget === undefined
+        ? { value: 100, metadata: 'service default' }
+        : { value: policy.requestBudget, metadata: 'tenant policy' };
+    },
+  }),
+} satisfies Pick<Definitions, 'requestBudget'>;
 
-  listenOnPort() {
-    return { value: 3003 };
-  },
+function settingsFor(loadPolicy: (id: string) => Promise<Policy>) {
+  const policyFields = {
+    tenantPolicy: (id) => ({
+      async: async () => ({ value: await loadPolicy(id) }),
+    }),
+  } satisfies Pick<Definitions, 'tenantPolicy'>;
 
-  thirdPartyApiEndpoint(env: Env) {
-    switch (env) {
-      case 'dev':
-      case 'staging':
-        return { value: 'https://sandbox.thrird-party-api.example.com' };
-      case 'production':
-        return { value: 'https://api.example.com' };
-      default:
-        throw new Error('Unknown env');
-    }
-  },
-});
-
-/**
- * Produce configuration for dev env.
- */
-const { value: configDev } = appCfgCtor.pojo('dev' as Env);
-
-/**
- * Print result.
- */
-console.log(JSON.stringify(configDev, null, 2));
-```
-
-prints
-
-```
-{
-  appName: 'awesome-app-in-dev',
-  listenOnPort: 3003,
-  thirdPartyApiEndpoint: 'https://sandbox.thrird-party-api.example.com'
+  return definePojo<Fields, string, Source>({
+    ...policyFields,
+    ...budgetFields,
+  }).select('requestBudget');
 }
+
+const settings = settingsFor(async () => ({ requestBudget: 0 }));
+const result = await settings.async('acme');
+// result.value is { requestBudget: 0 }
+// result.get(['requestBudget']) is { value: 0, metadata: 'tenant policy' }
 ```
 
-## 2. [Server-side config with feature flags, async mode](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/example-2-simple-server-side-config-async-mode.ts)
+`select` returns a reusable projection. Its value, metadata, and variants expose the selected fields. With literal keys, the host's type is the corresponding `Pick`. If you spread a dynamic list or pass a union of keys, fields that might be absent are optional in the result. Each string key in the schema needs an own resolver in the definition object, including keys for optional outputs. Use a finite set of field names and keep dependencies acyclic.
 
-<sub>(Run with `npm run ts-file ./examples/example-2-simple-server-side-config-async-mode.ts`)</sub>
+### Choosing between a function and field constructors
+
+An ordinary async function can load the policy once, compute all the settings, and return them together. Use it when the settings live in one place and the caller only needs their values.
+
+Both implementations produced the same settings and sources with one read per tenant. Adding the third setting, `auditLogging`, shows where the work goes.
+
+| Change | Plain function in the pilot | Typed projection in the example |
+| --- | --- | --- |
+| Add the setting | Extend the returned settings and source map | Add one resolver returning its value and source, then select its key |
+| Share the policy | Pass the loaded policy to the new rule | Read `await cache.tenantPolicy().async()` from the new resolver |
+| Explain a zero budget | Read the corresponding entry in the source map | Read `result.get(['requestBudget']).metadata` |
+
+### Shared reads, presence, and errors
+
+- **Cache.** `cache.tenantPolicy().async()` shares an in-flight read within one build. It uses the current build input. By default the cache key is the field name and the input itself. Equal primitives share a result, and objects share a result when they are the same reference. Set `cacheKeyFromConstructorInput` to choose another identity. Each `.sync(input)` or `.async(input)` call starts with a fresh cache.
+- **Provenance.** The field resolver supplies `metadata` alongside `value`. The third type parameter, `Source` in the example, can restrict the metadata fields may return. For a present field, `result.get(['requestBudget'])` returns its value and any supplied metadata.
+- **Presence.** Return `{}` to omit an optional property or supply metadata alone. A field whose declared type includes `undefined` can return `{ value: undefined }` to create an own property. Required fields must include `value` in their base result and each variant override. Check property presence with `Object.prototype.hasOwnProperty.call(result.value, key)`. For an omitted field, read any metadata through `result.metadata` because `.get(path)` requires a value.
+- **Execution.** An async build prefers each field's `async` method and falls back to `sync`. A sync build requires a sync implementation for each field it resolves. Async builds reject on errors, and sync builds throw. The optional settings are `concurrency`, `cacheKeyFromConstructorInput`, and `name`.
+- **Variants.** A selected field may supply named variants. An unselected dependency's variants are private unless a selected resolver includes them in its own result.
+
+### Adapt SasBox and ValBox fields
+
+If your application uses `sas-box` or `val-box`, adapt their public interfaces explicitly. `fromSasBox` preserves the original receiver, acquisition modes, and returned field results. `fromValBox` converts a snapshot's independent value and metadata presence and ignores the alias. For a required field, pass `{ requireValue: true }` to make a missing value a build error.
 
 ```typescript
-type AppCfg = {
-  appName: string;
-  listenOnPort: number;
-  featureFlags: {
-    feature1: boolean;
-    feature2: boolean;
-  };
-};
+import { SasBox } from 'sas-box';
+import { ValBox } from 'val-box';
+import { definePojo, fromSasBox, fromValBox } from 'pojo-constructor';
 
-type Env = 'dev' | 'staging' | 'production';
+const quota = new ValBox.WithValue.WithMetadata(0, 'tenant policy');
+const settings = definePojo<{ quota: number }>({
+  quota: () => fromSasBox(SasBox.fromSync(
+    () => fromValBox(quota.snapshot(), { requireValue: true }),
+  )),
+}).select('quota');
 
-const appCfgCtor = new PojoConstructorAsync<AppCfg, Env>({
-  async appName(env: Env) {
-    return { value: `awesome-app-in-${env}` };
-  },
-
-  async listenOnPort() {
-    return { value: 3003 };
-  },
-
-  /**
-   * Emulates fetching feature flags from database or a CMS.
-   */
-  async featureFlags(env: Env) {
-    const GET_0_OR_1 = `https://www.random.org/integers/?num=1&min=0&max=1&col=1&base=2&format=plain&rnd=id.${env}`;
-    const feature1Flag = Boolean(
-      Number((await axios.get(GET_0_OR_1 + 'feature1')).data),
-    );
-    const feature2Flag = Boolean(
-      Number((await axios.get(GET_0_OR_1 + 'feature2')).data),
-    );
-    return {
-      value: {
-        feature1: feature1Flag,
-        feature2: feature2Flag,
-      },
-    };
-  },
-});
-
-(async () => {
-  const { value: configDev } = await appCfgCtor.pojo('dev' as Env);
-  console.log(JSON.stringify(configDev, null, 2));
-})();
+settings.sync().get(['quota']); // { value: 0, metadata: 'tenant policy' }
 ```
 
-prints
+Use `{ value: payload }` for a business object, including one with properties named `sync`, `async`, `value`, or `metadata`.
 
-```
-{
-  appName: 'awesome-app-in-dev',
-  featureFlags: { feature1: false, feature2: true },
-  listenOnPort: 3003
-}
-```
+## Constructors and migration from v9
 
-## 3. [Using combined sync + async mode declaration](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/example-3-simple-server-side-config-combined-mode.ts)
+In v10, the unqualified constructors take field methods that return plain values. The boxed constructors accept field results with `value`, `metadata`, and optional alternatives. Use the class constructors when you need options such as a collecting error handler or decorators.
 
-<sub>(Run with `npm run ts-file ./examples/example-3-simple-server-side-config-combined-mode.ts`)</sub>
-
-Using "sync mode" fails because `featureFlags` property constructor does not return a `sync` function, but this fail is
-handled by `handler` and so the rest of the object is still constructed.
-
-Using "async mode" falls back on `sync` functions.
+| Mode | Plain-value constructor | Boxed constructor | Build |
+| --- | --- | --- | --- |
+| Sync | `PojoConstructorSync` | `PojoConstructorSyncBoxed` | `ctor.pojo(input)` |
+| Async | `PojoConstructorAsync` | `PojoConstructorAsyncBoxed` | `await ctor.pojo(input)` |
+| Combined | `PojoConstructorSyncAndAsync` | `PojoConstructorSyncAndAsyncBoxed` | `ctor.pojo(input).sync()` or `await ctor.pojo(input).async()` |
 
 ```typescript
-type AppCfg = {
-  appName: string;
-  listenOnPort: number;
-  featureFlags: {
-    feature1: boolean;
-    feature2: boolean;
-  };
-};
+import { PojoConstructorSync } from 'pojo-constructor';
 
-type Env = 'dev' | 'staging' | 'production';
-
-const appCfgCtor = new PojoConstructorSyncAndAsync<AppCfg, Env>({
-  appName(env: Env) {
-    const sync = () => {
-      return { value: `awesome-app-in-${env}` };
-    };
-    return { sync };
-  },
-
-  listenOnPort() {
-    const sync = () => {
-      return { value: 3003 };
-    };
-    return { sync };
-  },
-
-  featureFlags(env: Env) {
-    const async = async () => {
-      const GET_0_OR_1 = `https://www.random.org/integers/?num=1&min=0&max=1&col=1&base=2&format=plain&rnd=id.${env}`;
-      const feature1Flag = Boolean(
-        Number((await axios.get(GET_0_OR_1 + 'feature1')).data),
-      );
-      const feature2Flag = Boolean(
-        Number((await axios.get(GET_0_OR_1 + 'feature2')).data),
-      );
-      return {
-        value: {
-          feature1: feature1Flag,
-          feature2: feature2Flag,
-        },
-      };
-    };
-    return { async };
-  },
-});
-
-function handler(caught: unknown, { key }: PojoConstructorOptionsCatchFn) {
-  console.log(`- - Caught trying to construct ${key}`);
-  console.log(caught);
-  console.log('---');
-}
-
-console.log('- dev (sync mode):');
-const { value: configDev } = appCfgCtor.pojo('dev' as Env, { catch: handler }).sync();
-console.log(configDev);
-
-(async () => {
-  console.log('- dev (async mode):');
-  const { value: configDev } = await appCfgCtor.pojo('dev' as Env).async();
-  console.log(configDev);
-})();
+const ctor = new PojoConstructorSync<{ port: number }>({ port: () => 3000 });
+const settings = ctor.pojo();
+console.log(settings.port); // 3000
 ```
 
-## 4. [Optional properties vs undefined value](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/example-4-optional-fields.ts)
+- To keep a v9 field returning `{ value }`, change its class import to the corresponding `Boxed` name. Code that reads `host.value`, `host.metadata`, or `host.get(path)` can then keep doing so. Field declaration types follow the constructor names. For example, `PojoConstructorAsyncProps` describes raw values and `PojoConstructorAsyncBoxedProps` describes boxed results. The same naming applies to `PropFn`, `Proxy`, and `HelpersHost`. Explicit names such as `PojoConstructorAsyncUnboxedProps` remain available.
+- The short aliases `PCS` (sync), `PCAS` (async), and `PCSAS` (combined) keep their boxed behavior. The `constructPojoSync`, `constructPojoAsync`, and `constructPojoSyncAndAsync` function wrappers also keep their v9 boxed results. Import `PojoHost` to name a boxed result type, or use `PojoPath<T>` and `PojoPathValue<T, P>` to type a path and its value.
+- Ordinary class methods receive a proxy as `this` so a nested field call can report its dependency path. A class field defined as an arrow function keeps its original instance as `this`, which supports JavaScript `#private` state. Use the supplied `cache` helper for shared field reads.
+- Constructors default their input type to `undefined`. Call `.pojo()` for a no-input build. Use the second type argument to declare a build input. For example, a constructor with `string` input requires `.pojo(tenantId)`, and `cacheKeyFromConstructorInput` receives a string. An input type that includes `undefined` also allows `.pojo()`. Field methods can still call `cache.someField()` or `proxy.someField()` to reuse the build input.
+- A legacy `catch(error, { key, keysStack })` handler can collect the error and its dependency path. When the handler returns normally, successful fields survive. A collecting handler or a restricted `keys` list can leave out declared fields. Check presence when reading a partial result.
+- Combined-mode field methods return `{ sync }`, `{ async }`, or both. An async build prefers `async` and falls back to `sync`. A fresh sync build requires `sync` on each selected field. A combined build handle shares its cache across calls: after `await build.async()`, `build.sync()` can reuse the resolved values. Call `.pojo(input)` again to evaluate a fresh set of resolvers. [Combined-mode example](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/example-3-simple-server-side-config-combined-mode.ts)
 
-<sub>(Run with `npm run ts-file ./examples/example-4-optional-fields.ts`)</sub>
+## Named variants
 
-Notice that providing `{ value: undefined }` and empty object `{}` is different in the same way as having a property on
-an object with value `undefined` and not having a property on an object.
+A boxed field can offer an alternative result under a name. The resulting host exposes a complete alternative object for that name. Fields that supply the same name contribute to the same object. Fields with no override keep their base values and metadata. To omit an optional field in a variant, supply `{}` as its override. Returning a nested boxed host from a field propagates the child's variants into the parent object.
 
 ```typescript
-type AppCfg = {
-  dev_option?: string;
-  prod_option: string | undefined;
-};
+import { PojoConstructorSyncBoxed } from 'pojo-constructor';
 
-type Env = 'dev' | 'staging' | 'production';
-
-type Input = { env: Env; prodOption?: string };
-
-const appCfgCtor = new PojoConstructorSync<AppCfg, Input>({
-  dev_option({ env }) {
-    if (env === 'dev') {
-      return { value: 'this-option-is-only-set-in-dev' };
-    }
-    return {};
-  },
-
-  prod_option({ prodOption }) {
-    return {
-      value: prodOption,
-    };
-  },
+const ctor = new PojoConstructorSyncBoxed<{ requestBudget: number; auditLogging: boolean }>({
+  requestBudget: () => ({
+    value: 100,
+    metadata: 'service default',
+    variants: { trial: { value: 10, metadata: 'trial policy' } },
+  }),
+  auditLogging: () => ({ value: true }),
 });
+
+const base = ctor.pojo();
+const trial = base.variants?.['trial'];
+// base.value is { auditLogging: true, requestBudget: 100 }
+// trial?.get(['requestBudget']) is { value: 10, metadata: 'trial policy' }
 ```
 
-produces
+## Extend a field definition
 
-```
-- dev:
-{
-  dev_option: 'this-option-is-only-set-in-dev',
-  prod_option: undefined
-}
-
-- staging:
-{ prod_option: undefined }
-
-- production:
-{ prod_option: 'prodOption value' }
-```
-
-## 5. [Using cache](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/example-5-cache.ts)
-
-<sub>(Run with `npm run ts-file ./examples/example-5-cache.ts`)</sub>
-
-Using `cache` proxy you can make sure that property constructor method is only called once.
+A module can export a group of fields. A consumer can spread that group into another constructor and add a rule that depends on it. Here the same price definition can build both a price-only response and an invoice.
 
 ```typescript
-type AppCfg = {
-  remote_fetched_option: string;
-  derived_option_1: string;
-  derived_option_2: string;
-};
+import { PojoConstructorSync, type PojoConstructorSyncProps } from 'pojo-constructor';
 
-let remoteCalls = 0;
+const pricing = {
+  price: (input) => input,
+} satisfies PojoConstructorSyncProps<{ price: number }, number>;
 
-const appCfgCtor = new PojoConstructorAsync<AppCfg>({
-  /**
-   * Emulates fetching config from database or a CMS.
-   */
-  async remote_fetched_option(_, { key }) {
-    const GET_0_OR_1 = `https://www.random.org/integers/?num=1&min=0&max=1&col=1&base=2&format=plain&rnd=id.${Date.now()}`;
-    const value = (await axios.get(GET_0_OR_1)).data;
-    remoteCalls++;
-    return {
-      value: key + ' : ' + value,
-    };
-  },
-
-  async derived_option_1(_, { key, cache }) {
-    return {
-      value: key + ' / ' + (await cache.remote_fetched_option()).value,
-    };
-  },
-
-  async derived_option_2(_, { key, cache }) {
-    return {
-      value: key + ' / ' + (await cache.derived_option_1()).value,
-    };
-  },
+const invoice = new PojoConstructorSync<{ price: number; total: number }, number>({
+  ...pricing,
+  total: (_, { cache }) => 2 * cache.price(),
 });
 
-(async () => {
-  const { value: cfg } = await appCfgCtor.pojo();
-  console.log(cfg);
-  console.log({ remoteCalls });
-})();
+invoice.pojo(3); // { price: 3, total: 6 }
 ```
 
-prints
+## Further examples and API reference
 
-```
-{
-  derived_option_1: 'derived_option_1 / remote_fetched_option : 1',
-  derived_option_2: 'derived_option_2 / derived_option_1 / remote_fetched_option : 1',
-  remote_fetched_option: 'remote_fetched_option : 1'
-}
-{ remoteCalls: 1 }
-```
+- Configure a service synchronously or inspect optional field presence. [Sync configuration](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/example-1-simple-server-side-config-sync-mode.ts) · [Optional fields](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/example-4-optional-fields.ts)
+- Adapt a group of field methods or one method at a time. The `src` and `dst` options describe how field values are represented. For example, `'async'` uses boxed async results and `'async-unboxed'` uses raw async values. Use `src: 'plain'` to start from an existing object. A boxed representation can carry field metadata and omission. A plain value carries only the value. When rebuilding a boxed constructor from a plain object, the adapter accepts a second argument with `metadata` and `variants` to restore that information. [Group adapter](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/example-9-unboxed-adapters.ts) · [Single-field adapter](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/example-10-single-prop-adapter.ts)
+- Pass an array of decorators through `propsDecorators` at construction time or for a single build. The option decorates the combined boxed methods that implement the build. [Constructor option example](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/example-12-props-decorator-option-on-constructor.ts)
 
-# API
-
-## [PojoConstructorSync](https://dany-fedorov.github.io/pojo-constructor/classes/PojoConstructorSync.html)
-
-Constructor methods for each of properties returns `{ value }` object synchronously.
-
-## [PojoConstructorAsync](https://dany-fedorov.github.io/pojo-constructor/classes/PojoConstructorAsync.html)
-
-Constructor methods for each of properties returns promise for `{ value }` object.
-
-## [PojoConstructorSyncAndAsync](https://dany-fedorov.github.io/pojo-constructor/classes/PojoConstructorSyncAndAsync.html)
-
-Can operate in both sync mode and async mode.<br>
-Constructor methods for each of properties returns an object with either one of `sync`, `async` methods or both.
-
-All of these are valid:<br>
-
-- `{ sync, async }`.
-- `{ sync }`.
-- `{ async }`.
-
-Where
-
-- `async` - returns promise for `{ value }` object
-- `sync` - returns `{ value }` object synchronously
-
-If you only specify `sync` methods, you can use them for "async mode" (
-calling `PojoConstructorSyncAndAsync#new().async()`),
-but you cannot use "sync mode" (calling `PojoConstructorSyncAndAsync#new().sync()`) if you only specify `promise`
-methods.
-
-You can specify `async` methods for some fields and still construct an object in "sync mode" if you also specify
-a `catch` option.
-`catch` will be called each time constructing a property fails, but all properties that do not fail will be added to
-resulting object.
-
-# Links
-
-##### GitHub
-
-https://github.com/dany-fedorov/pojo-constructor.git
-
-##### Npm
-
-https://www.npmjs.com/package/pojo-constructor
+The documentation site builds this guide from the package README and generates the API reference from the public TypeScript entry point. From a checkout, run `npx --no-install typedoc` to generate it in `docs/`. To verify a packed release in a fresh TypeScript consumer, run `npm run test:package`. [Guide and API reference](https://dany-fedorov.github.io/pojo-constructor/) · [Package on npm](https://www.npmjs.com/package/pojo-constructor)

@@ -24,3 +24,6 @@ export function plines(p: string, ...lines: string[]): string {
 }
 
 export const debugMe = debug('pojo-constructor');
+
+// Plain inputs can declare an alternative even when no field supplies a value.
+export const declaredVariantNames = Symbol('declaredVariantNames');

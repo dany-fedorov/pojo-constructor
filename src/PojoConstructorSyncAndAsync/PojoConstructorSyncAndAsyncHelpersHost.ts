@@ -7,17 +7,18 @@ import type {
 
 export class PojoConstructorSyncAndAsyncHelpersHostBase<
   Pojo extends object,
-  CtorInput = unknown,
+  CtorInput = undefined,
+  M = unknown,
 > {
   constructor(
     public readonly constructorName: string,
-    public readonly cache: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput>,
-    public readonly proxy: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput>,
+    public readonly cache: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput, M>,
+    public readonly proxy: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput, M>,
   ) {}
 
   forKey(
     key: Extract<keyof Pojo, string>,
-  ): PojoConstructorSyncAndAsyncHelpersHostForKey<Pojo, CtorInput> {
+  ): PojoConstructorSyncAndAsyncHelpersHostForKey<Pojo, CtorInput, M> {
     return new PojoConstructorSyncAndAsyncHelpersHostForKey(
       key,
       this.constructorName,
@@ -29,7 +30,7 @@ export class PojoConstructorSyncAndAsyncHelpersHostBase<
 
 export class PojoConstructorSyncAndAsyncUnboxedHelpersHostBase<
   Pojo extends object,
-  CtorInput = unknown,
+  CtorInput = undefined,
 > {
   constructor(
     public readonly cache: PojoConstructorSyncAndAsyncUnboxedProxy<
@@ -55,20 +56,21 @@ export class PojoConstructorSyncAndAsyncUnboxedHelpersHostBase<
 
 export class PojoConstructorSyncAndAsyncHelpersHostForKey<
   Pojo extends object,
-  CtorInput = unknown,
-> extends PojoConstructorSyncAndAsyncHelpersHostBase<Pojo, CtorInput> {
+  CtorInput = undefined,
+  M = unknown,
+> extends PojoConstructorSyncAndAsyncHelpersHostBase<Pojo, CtorInput, M> {
   constructor(
     public readonly key: Extract<keyof Pojo, string>,
     name: string,
-    cache: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput>,
-    proxy: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput>,
+    cache: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput, M>,
+    proxy: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput, M>,
   ) {
     super(name, cache, proxy);
   }
 
   forTarget(
-    target: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput>,
-  ): PojoConstructorSyncAndAsyncHelpersHost<Pojo, CtorInput> {
+    target: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput, M>,
+  ): PojoConstructorSyncAndAsyncHelpersHost<Pojo, CtorInput, M> {
     return new PojoConstructorSyncAndAsyncHelpersHost(
       target,
       this.key,
@@ -81,7 +83,7 @@ export class PojoConstructorSyncAndAsyncHelpersHostForKey<
 
 export class PojoConstructorSyncAndAsyncUnboxedHelpersHostForKey<
   Pojo extends object,
-  CtorInput = unknown,
+  CtorInput = undefined,
 > extends PojoConstructorSyncAndAsyncUnboxedHelpersHostBase<Pojo, CtorInput> {
   constructor(
     public readonly key: Extract<keyof Pojo, string>,
@@ -105,14 +107,19 @@ export class PojoConstructorSyncAndAsyncUnboxedHelpersHostForKey<
 
 export class PojoConstructorSyncAndAsyncHelpersHost<
   Pojo extends object,
-  CtorInput = unknown,
-> extends PojoConstructorSyncAndAsyncHelpersHostBase<Pojo, CtorInput> {
+  CtorInput = undefined,
+  M = unknown,
+> extends PojoConstructorSyncAndAsyncHelpersHostBase<Pojo, CtorInput, M> {
   constructor(
-    public readonly target: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput>,
+    public readonly target: PojoConstructorSyncAndAsyncProps<
+      Pojo,
+      CtorInput,
+      M
+    >,
     public readonly key: Extract<keyof Pojo, string>,
     constructorName: string,
-    cache: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput>,
-    proxy: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput>,
+    cache: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput, M>,
+    proxy: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput, M>,
   ) {
     super(constructorName, cache, proxy);
   }
@@ -120,7 +127,7 @@ export class PojoConstructorSyncAndAsyncHelpersHost<
 
 export class PojoConstructorSyncAndAsyncUnboxedHelpersHost<
   Pojo extends object,
-  CtorInput = unknown,
+  CtorInput = undefined,
 > extends PojoConstructorSyncAndAsyncUnboxedHelpersHostBase<Pojo, CtorInput> {
   constructor(
     public readonly target: PojoConstructorSyncAndAsyncUnboxedProps<

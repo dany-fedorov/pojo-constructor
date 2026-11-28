@@ -2,7 +2,11 @@ import type {
   PojoConstructorSyncAndAsyncProxy,
   PojoConstructorSyncAndAsyncProps,
 } from './PojoConstructorSyncAndAsyncProps';
-import { processCaughtInCachingProxy } from './processCaughtInCachingProxy';
+import {
+  processCaughtInCachingProxy,
+  type FailurePath,
+  type ReportFailure,
+} from './processCaughtInCachingProxy';
 import {
   PojoConstructorCannotAsyncResolveError,
   PojoConstructorCannotSyncResolveError,
@@ -15,6 +19,10 @@ import {
   PojoConstructorSyncAndAsyncHelpersHostForKey,
 } from './PojoConstructorSyncAndAsyncHelpersHost';
 
+// Only adapter-generated fields whose async result is the same synchronous
+// computation may reuse a sync cache entry during asynchronous construction.
+export const syncBackedFields = new WeakSet<Function>();
+
 export function isPropNameProxiable(propName: string | symbol): boolean {
   return typeof propName === 'string';
 }
@@ -24,10 +32,34 @@ export function isMethodPropProxiable(
   propName: string | symbol,
 ): boolean {
   return (
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore
-    isPropNameProxiable(propName) && typeof target[propName] === 'function'
+    isPropNameProxiable(propName) &&
+    typeof Reflect.get(target, propName) === 'function'
   );
+}
+
+// Decorating a frozen own property requires a separate proxy target: JavaScript
+// requires a get trap on the original target to return its exact frozen value.
+export function decorateProperties<T extends object>(
+  obj: T,
+  read: (target: T, key: string | symbol) => unknown,
+): T {
+  return new Proxy(Object.create(null) as T, {
+    get: (_, key) => read(obj, key),
+    has: (_, key) => Reflect.has(obj, key),
+    ownKeys: () => Reflect.ownKeys(obj),
+    getPrototypeOf: () => Reflect.getPrototypeOf(obj),
+    getOwnPropertyDescriptor(_, key) {
+      const descriptor = Reflect.getOwnPropertyDescriptor(obj, key);
+      return descriptor && { ...descriptor, configurable: true };
+    },
+    set: (_, key, value) => Reflect.set(obj, key, value),
+    deleteProperty: (_, key) => Reflect.deleteProperty(obj, key),
+    setPrototypeOf: (_, prototype) => Reflect.setPrototypeOf(obj, prototype),
+    defineProperty: (_, key, descriptor) =>
+      descriptor.configurable !== false &&
+      Reflect.defineProperty(obj, key, descriptor),
+    preventExtensions: () => false,
+  });
 }
 
 export function decoratePojoConstructorMethods<T extends object>(
@@ -37,26 +69,36 @@ export function decoratePojoConstructorMethods<T extends object>(
     key: Extract<keyof T, string>,
   ) => (...args: any[]) => unknown,
 ): unknown {
-  const proxy = new Proxy(obj, {
-    get(target: T, propName: string | symbol): unknown {
-      if (!isMethodPropProxiable(target, propName)) {
-        // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-        // @ts-ignore
-        return target[propName];
-      }
-      return decorate(target, propName as Extract<keyof T, string>);
-    },
-  });
-  return proxy;
+  return decorateProperties(obj, (target, key) =>
+    isMethodPropProxiable(target, key)
+      ? decorate(target, key as Extract<keyof T, string>)
+      : Reflect.get(target, key),
+  );
 }
 
-function resolveHelpers<Pojo extends object, CtorInput>(
-  helpers: PojoConstructorSyncAndAsyncHelpersHostBase<Pojo, CtorInput>,
+// Bind the caller's failure recorder to its dependency reads. Multiple callers
+// may await the same rejection while retaining different paths to the field.
+function trackDependencies(proxy: object, report: ReportFailure): unknown {
+  return decoratePojoConstructorMethods(
+    proxy,
+    (target, key) =>
+      (input?: unknown, host?: unknown, nestedReport = report) =>
+        Reflect.get(target, key as string).call(
+          proxy,
+          input,
+          host,
+          nestedReport,
+        ),
+  );
+}
+
+function resolveHelpers<Pojo extends object, CtorInput, M = unknown>(
+  helpers: PojoConstructorSyncAndAsyncHelpersHostBase<Pojo, CtorInput, M>,
   interceptedHelpersArg:
-    | PojoConstructorSyncAndAsyncHelpersHostBase<Pojo, CtorInput>
+    | PojoConstructorSyncAndAsyncHelpersHostBase<Pojo, CtorInput, M>
     | undefined,
   key: Extract<keyof Pojo, string>,
-  target?: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput>,
+  target?: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput, M>,
 ) {
   // The most specific, with key and target
   if (interceptedHelpersArg instanceof PojoConstructorSyncAndAsyncHelpersHost) {
@@ -69,7 +111,12 @@ function resolveHelpers<Pojo extends object, CtorInput>(
     if (target === undefined) {
       return interceptedHelpersArg;
     }
-    return interceptedHelpersArg.forTarget(target);
+    const forKey: PojoConstructorSyncAndAsyncHelpersHostForKey<
+      Pojo,
+      CtorInput,
+      M
+    > = interceptedHelpersArg;
+    return forKey.forTarget(target);
   }
   // The least specific
   if (
@@ -89,10 +136,14 @@ function resolveHelpers<Pojo extends object, CtorInput>(
   return forKeyHelpers.forTarget(target);
 }
 
-export function makeErrorCatchingProxy<Pojo extends object, CtorInput>(
-  constructorProps: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput>,
-  input: CtorInput | undefined,
-  helpers: PojoConstructorSyncAndAsyncHelpersHostBase<Pojo, CtorInput>,
+export function makeErrorCatchingProxy<
+  Pojo extends object,
+  CtorInput,
+  M = unknown,
+>(
+  constructorProps: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput, M>,
+  input: CtorInput,
+  helpers: PojoConstructorSyncAndAsyncHelpersHostBase<Pojo, CtorInput, M>,
 ) {
   const errorCatchingProxy = decoratePojoConstructorMethods(
     constructorProps,
@@ -101,44 +152,67 @@ export function makeErrorCatchingProxy<Pojo extends object, CtorInput>(
         interceptedInputArg?: CtorInput,
         interceptedHelpersArg?: PojoConstructorSyncAndAsyncHelpersHost<
           Pojo,
-          CtorInput
+          CtorInput,
+          M
         >,
+        report?: ReportFailure,
       ) {
         const effectiveInput =
           interceptedInputArg !== undefined ? interceptedInputArg : input;
-        const effectiveHelpers = resolveHelpers(
+        const originalHelpers = resolveHelpers(
           helpers,
           interceptedHelpersArg,
           key,
           target,
         );
+        const dependencyPaths = new Map<unknown, FailurePath>();
+        const recordDependency: ReportFailure = (error, path) =>
+          dependencyPaths.set(error, path);
+        const effectiveHelpers = Object.assign(Object.create(originalHelpers), {
+          cache: trackDependencies(originalHelpers.cache, recordDependency),
+          proxy: trackDependencies(originalHelpers.proxy, recordDependency),
+        });
+        const thisProxy = trackDependencies(
+          errorCatchingProxy as object,
+          recordDependency,
+        );
+        const annotate = (caught: unknown, entry: FailurePath[number]) =>
+          processCaughtInCachingProxy(
+            caught,
+            entry,
+            dependencyPaths.get(caught),
+            report,
+          );
         return {
+          syncBacked: syncBackedFields.has(Reflect.get(target, key)),
           sync: () => {
             let res;
             try {
               res = (target as any)[key].call(
-                errorCatchingProxy,
+                thisProxy,
                 effectiveInput,
                 effectiveHelpers,
               );
             } catch (caught) {
-              throw processCaughtInCachingProxy(caught, {
+              throw annotate(caught, {
                 key,
                 stage: 'key-method',
               });
             }
             if (typeof res.sync !== 'function') {
-              throw new PojoConstructorCannotSyncResolveError(
+              const error = new PojoConstructorCannotSyncResolveError(
                 `${PojoConstructor_errorCatchingProxy_decoratorFn.name}->sync`,
                 key as string,
                 res,
               );
+              report?.(error, error.pojoConstructorStack);
+              throw error;
             }
             let v;
             try {
               v = res.sync();
             } catch (caught: unknown) {
-              throw processCaughtInCachingProxy(caught, {
+              throw annotate(caught, {
                 key,
                 stage: 'sync-result-method',
               });
@@ -149,12 +223,12 @@ export function makeErrorCatchingProxy<Pojo extends object, CtorInput>(
             let res;
             try {
               res = (target as any)[key].call(
-                errorCatchingProxy,
-                interceptedInputArg,
+                thisProxy,
+                effectiveInput,
                 effectiveHelpers,
               );
             } catch (caught: unknown) {
-              throw processCaughtInCachingProxy(caught, {
+              throw annotate(caught, {
                 key,
                 stage: 'key-method',
               });
@@ -165,7 +239,7 @@ export function makeErrorCatchingProxy<Pojo extends object, CtorInput>(
               try {
                 vpromise = res?.async();
               } catch (caught: unknown) {
-                throw processCaughtInCachingProxy(caught, {
+                throw annotate(caught, {
                   key,
                   stage: 'async-result-method',
                 });
@@ -173,7 +247,7 @@ export function makeErrorCatchingProxy<Pojo extends object, CtorInput>(
               try {
                 v = await vpromise;
               } catch (caught: unknown) {
-                throw processCaughtInCachingProxy(caught, {
+                throw annotate(caught, {
                   key,
                   stage: 'promise-resolution',
                 });
@@ -182,17 +256,19 @@ export function makeErrorCatchingProxy<Pojo extends object, CtorInput>(
               try {
                 v = res?.sync();
               } catch (caught: unknown) {
-                throw processCaughtInCachingProxy(caught, {
+                throw annotate(caught, {
                   key,
                   stage: 'sync-result-method',
                 });
               }
             } else {
-              throw new PojoConstructorCannotAsyncResolveError(
+              const error = new PojoConstructorCannotAsyncResolveError(
                 `${PojoConstructor_errorCatchingProxy_decoratorFn.name}->async`,
                 key as string,
                 res,
               );
+              report?.(error, error.pojoConstructorStack);
+              throw error;
             }
             return v;
           },
@@ -202,16 +278,17 @@ export function makeErrorCatchingProxy<Pojo extends object, CtorInput>(
   );
   return errorCatchingProxy as PojoConstructorSyncAndAsyncProxy<
     Pojo,
-    CtorInput
+    CtorInput,
+    M
   >;
 }
 
-export function makeCachingProxy<Pojo extends object, CtorInput>(
-  errorCatchingProxy: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput>,
-  input: CtorInput | undefined,
-  helpers: PojoConstructorSyncAndAsyncHelpersHostBase<Pojo, CtorInput>,
+export function makeCachingProxy<Pojo extends object, CtorInput, M = unknown>(
+  errorCatchingProxy: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput, M>,
+  input: CtorInput,
+  helpers: PojoConstructorSyncAndAsyncHelpersHostBase<Pojo, CtorInput, M>,
   options: Pick<
-    PojoConstructorSyncAndAsyncOptions<Pojo, CtorInput>,
+    PojoConstructorSyncAndAsyncOptions<Pojo, CtorInput, M>,
     'cacheKeyFromConstructorInput'
   >,
 ) {
@@ -221,7 +298,11 @@ export function makeCachingProxy<Pojo extends object, CtorInput>(
       : (x?: CtorInput) => x;
 
   const syncCache = new PojoConstructorSyncAndAsyncCacheMap();
-  const asyncCache = new PojoConstructorSyncAndAsyncCacheMap();
+  type AsyncRead = {
+    promise: Promise<unknown>;
+    failure: { path?: FailurePath };
+  };
+  const asyncCache = new PojoConstructorSyncAndAsyncCacheMap<AsyncRead>();
   const cachingProxy = decoratePojoConstructorMethods(
     errorCatchingProxy,
     (target, key) => {
@@ -229,8 +310,10 @@ export function makeCachingProxy<Pojo extends object, CtorInput>(
         interceptedInputArg?: CtorInput,
         interceptedHelpersArg?: PojoConstructorSyncAndAsyncHelpersHost<
           Pojo,
-          CtorInput
+          CtorInput,
+          M
         >,
+        report?: ReportFailure,
       ) {
         const effectiveInput =
           interceptedInputArg !== undefined ? interceptedInputArg : input;
@@ -246,48 +329,73 @@ export function makeCachingProxy<Pojo extends object, CtorInput>(
               return syncCache.get(key, inputCacheKey);
             }
             const v = (target as any)[key]
-              .call(target, effectiveInput, effectiveHelpers)
+              .call(target, effectiveInput, effectiveHelpers, report)
               .sync();
             syncCache.set(key, inputCacheKey, v);
             return v;
           },
           async: async () => {
+            let read: AsyncRead;
             if (asyncCache.has(key, inputCacheKey)) {
-              return asyncCache.get(key, inputCacheKey);
+              read = asyncCache.get(key, inputCacheKey);
+            } else {
+              // Capture the dependency path before the shared Error reaches its callers.
+              const failure: { path?: FailurePath } = {};
+              const remember: ReportFailure = (_, path) => {
+                failure.path = path;
+              };
+              const field = (target as any)[key].call(
+                target,
+                effectiveInput,
+                effectiveHelpers,
+                remember,
+              );
+              const resolve = async () => {
+                if (field.syncBacked && syncCache.has(key, inputCacheKey)) {
+                  return syncCache.get(key, inputCacheKey);
+                }
+                const value = field.syncBacked
+                  ? field.sync()
+                  : await field.async();
+                syncCache.set(key, inputCacheKey, value);
+                return value;
+              };
+              const promise = resolve();
+              read = { promise, failure };
+              asyncCache.set(key, inputCacheKey, read);
             }
-            const p = (target as any)[key]
-              .call(target, effectiveInput, effectiveHelpers)
-              .async();
-            asyncCache.set(key, inputCacheKey, p);
-            p.then((v: unknown) => {
-              syncCache.set(key, inputCacheKey, v);
-              // eslint-disable-next-line @typescript-eslint/no-empty-function
-            }).catch(() => {});
-            return p;
+            try {
+              return await read.promise;
+            } catch (error) {
+              if (read.failure.path) report?.(error, read.failure.path);
+              throw error;
+            }
           },
         };
       };
     },
   );
-  return cachingProxy as PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput>;
+  return cachingProxy as PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput, M>;
 }
 
 export class PojoConstructorSyncAndAsyncProxiesHost<
   Pojo extends object,
   CtorInput,
+  M = unknown,
 > {
-  cachingProxy: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput>;
-  errorCatchingProxy: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput>;
+  cachingProxy: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput, M>;
+  errorCatchingProxy: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput, M>;
 
   constructor(
     public readonly constructorProps: PojoConstructorSyncAndAsyncProps<
       Pojo,
-      CtorInput
+      CtorInput,
+      M
     >,
-    input: CtorInput | undefined,
-    helpers: PojoConstructorSyncAndAsyncHelpersHostBase<Pojo, CtorInput>,
+    input: CtorInput,
+    helpers: PojoConstructorSyncAndAsyncHelpersHostBase<Pojo, CtorInput, M>,
     options: Pick<
-      PojoConstructorSyncAndAsyncOptions<Pojo, CtorInput>,
+      PojoConstructorSyncAndAsyncOptions<Pojo, CtorInput, M>,
       'cacheKeyFromConstructorInput'
     >,
   ) {

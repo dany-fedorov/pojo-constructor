@@ -1,8 +1,10 @@
+import type { PojoBuildArguments } from './PojoBuildArguments';
 import pMap from '@esm2cjs/p-map';
 import { getSortedKeysForPojoConstructorSyncAndAsyncProps } from './getSortedKeysForPojoConstructorSyncAndAsyncProps';
 import type {
   PojoConstructorSyncAndAsyncProps,
   PojoSyncAndAsyncResult,
+  PojoAsyncResult,
   PojoMetadata,
   PojoConstructorResult,
   PojoSyncOrAsyncResult,
@@ -12,7 +14,8 @@ import type { PojoConstructorSyncAndAsyncOptions } from './PojoConstructorSyncAn
 import { PojoConstructorSyncAndAsyncProxiesHost } from './PojoConstructorSyncAndAsyncProxiesHost';
 import { PojoConstructorSyncAndAsyncHelpersHostBase } from './PojoConstructorSyncAndAsyncHelpersHost';
 import { PojoHost } from './PojoHost';
-import { debugMe } from './utils';
+import type { FailurePath, ReportFailure } from './processCaughtInCachingProxy';
+import { debugMe, declaredVariantNames } from './utils';
 
 function anonymousConstructorName(): string {
   return `(anonymous-${new Date()
@@ -22,163 +25,122 @@ function anonymousConstructorName(): string {
     .replace('Z', '')})`;
 }
 
-function makePojoSyncConstructor<Pojo extends object, CtorInput>(
+type FieldEntry = [string, PojoConstructorPropMethodResult<unknown>];
+
+function assembleHost<Pojo extends object, M>(
+  entries: FieldEntry[],
+  definitions: object,
+): PojoHost<Pojo, M> {
+  const declared: string[] | undefined = Reflect.get(
+    definitions,
+    declaredVariantNames,
+  );
+  const names = new Set([
+    ...(declared ?? []),
+    ...entries.flatMap(([, field]) => Object.keys(field.variants ?? {})),
+  ]);
+  function assemble(variant?: string): PojoConstructorResult<Pojo, M> {
+    const values: [string, unknown][] = [];
+    const metadata: [string, unknown][] = [];
+    for (const [key, field] of entries) {
+      const result =
+        variant !== undefined &&
+        field.variants &&
+        Object.prototype.hasOwnProperty.call(field.variants, variant)
+          ? field.variants[variant]!
+          : field;
+      if ('value' in result) values.push([key, result.value]);
+      if ('metadata' in result) metadata.push([key, result.metadata]);
+    }
+    const result: PojoConstructorResult<Pojo, M> = {
+      value: Object.fromEntries(values) as Pojo,
+    };
+    if (metadata.length)
+      result.metadata = Object.fromEntries(metadata) as PojoMetadata<Pojo, M>;
+    return result;
+  }
+  const result = assemble();
+  if (names.size)
+    result.variants = Object.fromEntries(
+      Array.from(names, (name) => [name, assemble(name)]),
+    );
+  return new PojoHost(result);
+}
+
+function makePojoSyncConstructor<Pojo extends object, CtorInput, M = unknown>(
   constructorName: string,
-  proxiesHost: PojoConstructorSyncAndAsyncProxiesHost<Pojo, CtorInput>,
+  proxiesHost: PojoConstructorSyncAndAsyncProxiesHost<Pojo, CtorInput, M>,
   sortedKeys: string[],
   input: CtorInput | undefined,
-  doCatch: (caught: unknown, i: number | null, key: string) => void,
+  doCatch: (
+    caught: unknown,
+    i: number | null,
+    key: string,
+    path?: FailurePath,
+  ) => void,
 ) {
-  return function constructPojoSync(): PojoHost<Pojo> {
+  return function constructPojoSync(): PojoHost<Pojo, M> {
     const debugHere = debugMe.extend(`sync:${constructorName}`);
-    const pojo: any = {};
-    const metadata: any = {};
-    let hasMetadata = false;
-    let i = 0;
-    for (const k of sortedKeys) {
-      let v;
-      let setv = false;
+    const entries: FieldEntry[] = [];
+    for (let index = 0; index < sortedKeys.length; index++) {
+      const key = sortedKeys[index]!;
+      let path: FailurePath | undefined;
+      const remember: ReportFailure = (_, failure) => {
+        path = failure;
+      };
       try {
-        v = (proxiesHost.cachingProxy as any)[k]
-          .call(proxiesHost.errorCatchingProxy, input)
+        const field = (proxiesHost.cachingProxy as any)[key]
+          .call(proxiesHost.errorCatchingProxy, input, undefined, remember)
           .sync();
-        setv = true;
-        debugHere(`Constructed "${k}" prop. (i = ${i})`);
-      } catch (caught: unknown) {
-        debugHere(`Failed to construct "${k}". (i = ${i})`);
-        doCatch(caught, i, k);
+        entries.push([key, field]);
+        debugHere(`Constructed "${key}" prop. (i = ${index})`);
+      } catch (caught) {
+        debugHere(`Failed to construct "${key}" prop. (i = ${index})`);
+        doCatch(caught, index, key, path);
       }
-      if (setv) {
-        if ('value' in v) {
-          pojo[k] = v.value;
-        } else {
-          debugHere(`Constructed "${k}" prop without value.`);
-        }
-        if ('metadata' in v) {
-          hasMetadata = true;
-          metadata[k] = v.metadata;
-        }
-      }
-      i++;
     }
-    const res: PojoConstructorResult<Pojo> = {
-      value: pojo as Pojo,
-    };
-    if (hasMetadata) {
-      res.metadata = metadata as PojoMetadata<Pojo>;
-    }
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore
-    return new PojoHost(res);
+    return assembleHost<Pojo, M>(entries, proxiesHost.constructorProps);
   };
 }
 
-function makePojoAsyncConstructor<Pojo extends object, CtorInput>(
+function makePojoAsyncConstructor<Pojo extends object, CtorInput, M = unknown>(
   constructorName: string,
-  proxiesHost: PojoConstructorSyncAndAsyncProxiesHost<Pojo, CtorInput>,
+  proxiesHost: PojoConstructorSyncAndAsyncProxiesHost<Pojo, CtorInput, M>,
   sortedKeys: string[],
   input: CtorInput | undefined,
-  doCatch: (caught: unknown, i: number | null, key: string) => void,
-  effectiveOptions: PojoConstructorSyncAndAsyncOptions<Pojo, CtorInput>,
+  doCatch: (
+    caught: unknown,
+    i: number | null,
+    key: string,
+    path?: FailurePath,
+  ) => void,
+  effectiveOptions: PojoConstructorSyncAndAsyncOptions<Pojo, CtorInput, M>,
 ) {
-  return async function constructPojoPromise(): Promise<PojoHost<Pojo>> {
+  return async function constructPojoPromise(): Promise<PojoHost<Pojo, M>> {
     const debugHere = debugMe.extend(`async:${constructorName}`);
-    const concurrency = effectiveOptions?.concurrency;
-    debugHere(
-      concurrency
-        ? `Concurrent mode. Concurrency - ${concurrency}. Constructors for individual properties will be called concurrently.`
-        : `Sequential mode. Constructors for individual properties will be called in sequence.`,
-    );
-    if (concurrency) {
-      const entries = (
-        await pMap(
-          sortedKeys,
-          async (k) => {
-            let v;
-            let setv = false;
-            try {
-              v = await (proxiesHost.cachingProxy as any)[k]
-                .call(proxiesHost.errorCatchingProxy, input)
-                .async();
-              setv = true;
-              debugHere(`Constructed "${k}" prop.`);
-            } catch (caught) {
-              debugHere(`Failed to construct "${k}".`);
-              await doCatch(caught, null, k);
-            }
-            if (setv) {
-              return [[k, v]];
-            } else {
-              return [];
-            }
-          },
-          {
-            concurrency,
-          },
-        )
-      ).flat();
-      const metadataEntries = entries.flatMap(([k, v]) => {
-        return 'metadata' in v ? [[k, v.metadata]] : [];
-      });
-      const res: PojoConstructorResult<Pojo> = {
-        value: Object.fromEntries(
-          entries.flatMap(([k, v]) => {
-            if ('value' in v) {
-              return [[k, v.value]];
-            } else {
-              debugHere(`Constructed "${k}" prop without value.`);
-              return [];
-            }
-          }),
-        ) as Pojo,
-      };
-      if (metadataEntries.length > 0) {
-        res.metadata = Object.fromEntries(
-          metadataEntries,
-        ) as PojoMetadata<Pojo>;
-      }
-      return new PojoHost(res);
-    } else {
-      const pojo: any = {};
-      const metadata: any = {};
-      let hasMetadata = false;
-      let i = 0;
-      for (const k of sortedKeys) {
-        let v;
-        let setv = false;
+    const concurrency = effectiveOptions.concurrency;
+    const fields = await pMap(
+      sortedKeys,
+      async (key, index): Promise<FieldEntry[]> => {
+        let path: FailurePath | undefined;
+        const remember: ReportFailure = (_, failure) => {
+          path = failure;
+        };
         try {
-          v = await (proxiesHost.cachingProxy as any)[k]
-            .call(proxiesHost.errorCatchingProxy, input)
+          const field = await (proxiesHost.cachingProxy as any)[key]
+            .call(proxiesHost.errorCatchingProxy, input, undefined, remember)
             .async();
-          setv = true;
-          debugHere(`Constructed "${k}" prop.`);
+          debugHere(`Constructed "${key}" prop.`);
+          return [[key, field]];
         } catch (caught) {
-          debugHere(`Failed to construct "${k}".`);
-          await doCatch(caught, i, k);
+          debugHere(`Failed to construct "${key}" prop.`);
+          await doCatch(caught, concurrency ? null : index, key, path);
+          return [];
         }
-        if (setv) {
-          if ('value' in v) {
-            pojo[k] = v.value;
-          } else {
-            debugHere(`Constructed "${k}" prop without value.`);
-          }
-          if ('metadata' in v) {
-            hasMetadata = true;
-            metadata[k] = v.metadata;
-          }
-        }
-        i++;
-      }
-      const res: PojoConstructorResult<Pojo> = {
-        value: pojo as Pojo,
-      };
-      if (hasMetadata) {
-        res.metadata = metadata as PojoMetadata<Pojo>;
-      }
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-ignore
-      return new PojoHost(res);
-    }
+      },
+      { concurrency: concurrency || 1 },
+    );
+    return assembleHost<Pojo, M>(fields.flat(), proxiesHost.constructorProps);
   };
 }
 
@@ -191,84 +153,69 @@ function applyPropsDecorators<T extends object>(
   }
   let cur: T = target;
   for (const decorator of decorators) {
-    cur = decorator(target);
+    cur = decorator(cur);
   }
   return cur;
 }
 
 /**
- * Can operate in both sync mode and async mode.<br>
- * Constructor methods for each of properties returns an object with either one of `sync`, `async` methods or both.
+ * Each field provides a `sync` function, an `async` function, or both.
+ * An async build falls back to the field’s `sync` function. A sync build
+ * requires `sync` for fields without a cached value.
  *
- * All of these are valid:<br>
- *
- * - `{ sync, async }`.
- * - `{ sync }`.
- * - `{ async }`.
- *
- * Where
- *
- * - `async` - returns promise for `{ value }` object
- * - `sync` - returns `{ value }` object synchronously
- *
- * If you only specify `sync` methods, you can use them for "async mode" (calling `PojoConstructorSyncAndAsync#new().async()`),
- * but you cannot use "sync mode" (calling `PojoConstructorSyncAndAsync#new().sync()`) if you only specify `async` methods.
- *
- * You can specify `async` methods for some fields and still construct an object in "sync mode" if you also specify a `catch` option.
- * `catch` will be called each time constructing a property fails, but all properties that do not fail will be added to resulting object.
- *
- * @usage
+ * @example
  * ```typescript
- * // Sync mode
- * const ctor = new PojoConstructor<{ field: number }, number>({ field: (input) => ({ sync: () => ({ value: input + 2 })}) })
- * const obj = ctor.pojo(2).sync();
- * assert.strictEqual(obj.field, 4);
- * ```
- *
- * ```typescript
- * // Async mode
- * const ctor = new PojoConstructor<{ field: number }, number>({ field: (input) => ({ async: () => ({ value: input + 2 })}) })
- * const obj = await ctor.pojo(2).async();
- * assert.strictEqual(obj.field, 4);
+ * const ctor = new PojoConstructorSyncAndAsyncBoxed<{ field: number }, number>({
+ *   field: input => ({ sync: () => ({ value: input + 2 }) }),
+ * });
+ * const first = ctor.pojo(2).sync();
+ * const second = await ctor.pojo(3).async();
+ * // first.value.field === 4, second.value.field === 5
  * ```
  */
 export class PojoConstructorSyncAndAsync<
   Pojo extends object,
-  CtorInput = unknown,
+  CtorInput = undefined,
+  M = unknown,
 > {
   constructor(
-    public readonly props: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput>,
+    public readonly props: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput, M>,
     public readonly options?: PojoConstructorSyncAndAsyncOptions<
       Pojo,
-      CtorInput
+      CtorInput,
+      M
     >,
   ) {}
 
-  static new<Pojo extends object, CtorInput = unknown>(
-    props: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput>,
-    options?: PojoConstructorSyncAndAsyncOptions<Pojo, CtorInput>,
-  ): PojoConstructorSyncAndAsync<Pojo, CtorInput> {
-    return new PojoConstructorSyncAndAsync<Pojo, CtorInput>(props, options);
+  static new<Pojo extends object, CtorInput = undefined, M = unknown>(
+    props: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput, M>,
+    options?: PojoConstructorSyncAndAsyncOptions<Pojo, CtorInput, M>,
+  ): PojoConstructorSyncAndAsync<Pojo, CtorInput, M> {
+    return new PojoConstructorSyncAndAsync<Pojo, CtorInput, M>(props, options);
   }
 
-  static create<Pojo extends object, CtorInput = unknown>(
-    options: PojoConstructorSyncAndAsyncOptions<Pojo, CtorInput> | null,
-    props: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput>,
-  ): PojoConstructorSyncAndAsync<Pojo, CtorInput> {
+  static create<Pojo extends object, CtorInput = undefined, M = unknown>(
+    options: PojoConstructorSyncAndAsyncOptions<Pojo, CtorInput, M> | null,
+    props: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput, M>,
+  ): PojoConstructorSyncAndAsync<Pojo, CtorInput, M> {
     const effectiveOptions = options === null ? {} : options;
-    return new PojoConstructorSyncAndAsync<Pojo, CtorInput>(
+    return new PojoConstructorSyncAndAsync<Pojo, CtorInput, M>(
       props,
       effectiveOptions,
     );
   }
 
   pojo(
-    input?: CtorInput,
-    options?: PojoConstructorSyncAndAsyncOptions<Pojo, CtorInput>,
-  ): PojoSyncAndAsyncResult<PojoHost<Pojo>> {
+    ...args: PojoBuildArguments<
+      CtorInput,
+      PojoConstructorSyncAndAsyncOptions<Pojo, CtorInput, M>
+    >
+  ): PojoSyncAndAsyncResult<PojoHost<Pojo, M>> {
+    const [input, options] = args;
     const effectiveOptions: PojoConstructorSyncAndAsyncOptions<
       Pojo,
-      CtorInput
+      CtorInput,
+      M
     > = {
       ...(this.options ?? {}),
       ...(options ?? {}),
@@ -283,13 +230,14 @@ export class PojoConstructorSyncAndAsync<
     );
     const helpersHost = Object.create(
       null,
-    ) as PojoConstructorSyncAndAsyncHelpersHostBase<Pojo, CtorInput>;
+    ) as PojoConstructorSyncAndAsyncHelpersHostBase<Pojo, CtorInput, M>;
     const proxiesHost = new PojoConstructorSyncAndAsyncProxiesHost(
       applyPropsDecorators(
         this.props,
-        effectiveOptions?._experimental_syncAndAsyncPropsDecorators,
+        effectiveOptions.propsDecorators ??
+          effectiveOptions._experimental_syncAndAsyncPropsDecorators,
       ),
-      input,
+      input as CtorInput,
       helpersHost,
       typeof effectiveOptions.cacheKeyFromConstructorInput !== 'function'
         ? {}
@@ -304,25 +252,32 @@ export class PojoConstructorSyncAndAsync<
       proxiesHost.errorCatchingProxy,
     );
     Object.setPrototypeOf(helpersHost, helpersHostPrototype);
-    const doCatch = (caught: unknown, i: number | null, key: string) => {
+    const doCatch = (
+      caught: unknown,
+      i: number | null,
+      key: string,
+      path?: FailurePath,
+    ) => {
+      if (path && caught instanceof Error)
+        Reflect.set(caught, 'pojoConstructorStack', path);
       if (typeof effectiveOptions?.catch !== 'function') {
         throw caught;
       }
       return effectiveOptions?.catch(caught, {
         key,
-        keysStack: [...((caught as any).pojoConstructorStack ?? [])],
+        keysStack: [...(path ?? [])],
         keySequentialIndex: i,
       });
     };
     return {
-      sync: makePojoSyncConstructor<Pojo, CtorInput>(
+      sync: makePojoSyncConstructor<Pojo, CtorInput, M>(
         constructorName,
         proxiesHost,
         sortedKeys,
         input,
         doCatch,
       ),
-      async: makePojoAsyncConstructor<Pojo, CtorInput>(
+      async: makePojoAsyncConstructor<Pojo, CtorInput, M>(
         constructorName,
         proxiesHost,
         sortedKeys,
@@ -333,9 +288,9 @@ export class PojoConstructorSyncAndAsync<
     };
   }
 
-  static async resolveSasToResultAsync<T>(
-    syncOrAsync: PojoSyncOrAsyncResult<PojoConstructorPropMethodResult<T>>,
-  ): Promise<PojoConstructorPropMethodResult<T>> {
+  static async resolveSasToResultAsync<T, M = unknown>(
+    syncOrAsync: PojoSyncOrAsyncResult<PojoConstructorPropMethodResult<T, M>>,
+  ): Promise<PojoConstructorPropMethodResult<T, M>> {
     if ('async' in syncOrAsync && typeof syncOrAsync.async === 'function') {
       return await syncOrAsync.async();
     } else if (
@@ -349,8 +304,8 @@ export class PojoConstructorSyncAndAsync<
     );
   }
 
-  static async resolveSasToValueAsync<T>(
-    syncOrAsync: PojoSyncOrAsyncResult<PojoConstructorPropMethodResult<T>>,
+  static async resolveSasToValueAsync<T, M = unknown>(
+    syncOrAsync: PojoSyncOrAsyncResult<PojoConstructorPropMethodResult<T, M>>,
   ): Promise<T> {
     const r = await PojoConstructorSyncAndAsync.resolveSasToResultAsync(
       syncOrAsync,
@@ -369,9 +324,9 @@ export class PojoConstructorSyncAndAsync<
     }
   }
 
-  static resolveSasToResultSync<T>(
-    syncOrAsync: PojoSyncOrAsyncResult<PojoConstructorPropMethodResult<T>>,
-  ): PojoConstructorPropMethodResult<T> {
+  static resolveSasToResultSync<T, M = unknown>(
+    syncOrAsync: PojoSyncOrAsyncResult<PojoConstructorPropMethodResult<T, M>>,
+  ): PojoConstructorPropMethodResult<T, M> {
     if ('sync' in syncOrAsync && typeof syncOrAsync.sync === 'function') {
       return syncOrAsync.sync();
     }
@@ -380,8 +335,8 @@ export class PojoConstructorSyncAndAsync<
     );
   }
 
-  static resolveSasToValueSync<T>(
-    syncOrAsync: PojoSyncOrAsyncResult<PojoConstructorPropMethodResult<T>>,
+  static resolveSasToValueSync<T, M = unknown>(
+    syncOrAsync: PojoSyncOrAsyncResult<PojoConstructorPropMethodResult<T, M>>,
   ): T {
     const r = PojoConstructorSyncAndAsync.resolveSasToResultSync(syncOrAsync);
     if (!r || typeof r !== 'object') {
@@ -408,9 +363,7 @@ export class PojoConstructorSyncAndAsync<
       }
       return { value };
     };
-    const async = function async() {
-      return Promise.resolve(sync());
-    };
+    const async = async () => sync();
     return {
       // eslint-disable-next-line @typescript-eslint/ban-ts-comment
       // @ts-ignore
@@ -421,12 +374,10 @@ export class PojoConstructorSyncAndAsync<
     };
   }
 
-  static sasFromSync<T>(
-    sync: () => PojoConstructorPropMethodResult<T>,
-  ): PojoSyncAndAsyncResult<PojoConstructorPropMethodResult<T>> {
-    const async = function async() {
-      return Promise.resolve(sync());
-    };
+  static sasFromSync<T, M = unknown>(
+    sync: () => PojoConstructorPropMethodResult<T, M>,
+  ): PojoSyncAndAsyncResult<PojoConstructorPropMethodResult<T, M>> {
+    const async = async () => sync();
     return {
       sync,
       async,
@@ -435,7 +386,7 @@ export class PojoConstructorSyncAndAsync<
 
   static sasFromAsyncUnboxed<T>(
     asyncUnboxed: () => Promise<T>,
-  ): PojoSyncAndAsyncResult<PojoConstructorPropMethodResult<T>> {
+  ): PojoAsyncResult<PojoConstructorPropMethodResult<T>> {
     const async = async function async() {
       const value = await asyncUnboxed();
       if (value === undefined) {
@@ -448,23 +399,19 @@ export class PojoConstructorSyncAndAsync<
     return { async };
   }
 
-  static sasFromAsync<T>(
-    async: () => Promise<PojoConstructorPropMethodResult<T>>,
-  ): PojoSyncAndAsyncResult<PojoConstructorPropMethodResult<T>> {
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore
-    return { async };
+  static sasFromAsync<T, M = unknown>(
+    read: () => Promise<PojoConstructorPropMethodResult<T, M>>,
+  ): PojoAsyncResult<PojoConstructorPropMethodResult<T, M>> {
+    return { async: async () => read() };
   }
 
-  static sasFromResult<T>(
-    result: PojoConstructorPropMethodResult<T>,
-  ): PojoSyncAndAsyncResult<PojoConstructorPropMethodResult<T>> {
+  static sasFromResult<T, M = unknown>(
+    result: PojoConstructorPropMethodResult<T, M>,
+  ): PojoSyncAndAsyncResult<PojoConstructorPropMethodResult<T, M>> {
     const sync = function sync() {
       return result;
     };
-    const async = function async() {
-      return Promise.resolve(sync());
-    };
+    const async = async () => sync();
     return {
       sync,
       async,
@@ -480,9 +427,7 @@ export class PojoConstructorSyncAndAsync<
       }
       return { value };
     };
-    const async = function async() {
-      return Promise.resolve(sync());
-    };
+    const async = async () => sync();
     return {
       // eslint-disable-next-line @typescript-eslint/ban-ts-comment
       // @ts-ignore

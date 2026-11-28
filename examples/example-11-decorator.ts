@@ -1,8 +1,8 @@
 import {
   PojoConstructorAdapters,
   PojoConstructorDecorators,
-  PojoConstructorSync,
-  PojoConstructorSyncProps,
+  PojoConstructorSyncBoxed,
+  PojoConstructorSyncBoxedProps,
 } from '../src';
 
 type Cfg = {
@@ -10,9 +10,9 @@ type Cfg = {
   a: number;
 };
 
-const ctor = PojoConstructorSync.create<Cfg>(
+const ctor = PojoConstructorSyncBoxed.create<Cfg>(
   null,
-  PojoConstructorDecorators.props<PojoConstructorSyncProps<Cfg>>(
+  PojoConstructorDecorators.props<PojoConstructorSyncBoxedProps<Cfg>>(
     (target, key) => {
       return function (...rest) {
         const res: any = (target as any)[key](...rest);

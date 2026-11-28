@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { PojoConstructorAsync } from '../src';
+import { PojoConstructorAsyncBoxed } from '../src';
 
 type AppCfg = {
   appName: string;
@@ -12,7 +12,7 @@ type AppCfg = {
 
 type Env = 'dev' | 'staging' | 'production';
 
-const appCfgCtor = new PojoConstructorAsync<AppCfg, Env>({
+const appCfgCtor = new PojoConstructorAsyncBoxed<AppCfg, Env>({
   async appName(env: Env) {
     return { value: `awesome-app-in-${env}` };
   },

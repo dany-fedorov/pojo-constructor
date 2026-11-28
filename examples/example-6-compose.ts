@@ -1,4 +1,4 @@
-import { PojoConstructorSync } from '../src';
+import { PojoConstructorSyncBoxed } from '../src';
 
 type Top = {
   a: {
@@ -7,7 +7,7 @@ type Top = {
   };
 };
 
-const acon = new PojoConstructorSync<Top['a']>({
+const acon = new PojoConstructorSyncBoxed<Top['a']>({
   b() {
     return {
       value: 1,
@@ -22,18 +22,12 @@ const acon = new PojoConstructorSync<Top['a']>({
   },
 });
 
-const top = new PojoConstructorSync<Top>({
+const top = new PojoConstructorSyncBoxed<Top>({
   a() {
     return acon.pojo();
   },
 });
 
-const r = top.pojo();
-
-const rr = r.get(['a', 'b'] as const);
-const rrr = rr.value;
-console.log(1,rr, rrr);
-const rr2 = r.get(['a', 'd'] as const);
-const rrr2 = rr2.value;
-console.log(2,rr2, rrr2);
-
+const result = top.pojo();
+console.log(result.get(['a', 'b'])); // { value: 1 }
+console.log(result.get(['a', 'c'])); // { value: 'hey', metadata: 'hoh' }

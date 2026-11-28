@@ -1,3 +1,4 @@
+import type { PojoBuildArguments } from './PojoBuildArguments';
 import type {
   PojoConstructorSyncAndAsyncProps,
   PojoSyncAndAsyncResult,
@@ -11,17 +12,17 @@ import type { PojoHost } from './PojoHost';
  */
 export function constructPojoFromInstance<
   Pojo extends object,
-  CtorInput = unknown,
+  CtorInput = undefined,
+  M = unknown,
 >(
-  ctorProps: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput>,
-  pojoConstructorInput?: CtorInput,
-  pojoConstructorOptions?: PojoConstructorSyncAndAsyncOptions<Pojo, CtorInput>,
-): PojoSyncAndAsyncResult<PojoHost<Pojo>> {
-  const ctor = new PojoConstructorSyncAndAsync<Pojo, CtorInput>(
-    ctorProps,
-    pojoConstructorOptions,
-  );
-  return ctor.pojo(pojoConstructorInput);
+  ctorProps: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput, M>,
+  ...args: PojoBuildArguments<
+    CtorInput,
+    PojoConstructorSyncAndAsyncOptions<Pojo, CtorInput, M>
+  >
+): PojoSyncAndAsyncResult<PojoHost<Pojo, M>> {
+  const ctor = new PojoConstructorSyncAndAsync<Pojo, CtorInput, M>(ctorProps);
+  return ctor.pojo(...args);
 }
 
 /**
@@ -30,19 +31,23 @@ export function constructPojoFromInstance<
  */
 export function constructPojoSyncAndAsync<
   Pojo extends object,
-  CtorInput = unknown,
+  CtorInput = undefined,
+  M = unknown,
 >(
   CTorPropsClass: {
-    new (input?: CtorInput): PojoConstructorSyncAndAsyncProps<Pojo, CtorInput>;
+    new (input: CtorInput): PojoConstructorSyncAndAsyncProps<
+      Pojo,
+      CtorInput,
+      M
+    >;
   },
-  pojoConstructorInput?: CtorInput,
-  pojoConstructorOptions?: PojoConstructorSyncAndAsyncOptions<Pojo, CtorInput>,
-): PojoSyncAndAsyncResult<PojoHost<Pojo>> {
-  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-  // @ts-ignore
-  return constructPojoFromInstance(
-    new CTorPropsClass(pojoConstructorInput),
-    pojoConstructorInput,
-    pojoConstructorOptions,
+  ...args: PojoBuildArguments<
+    CtorInput,
+    PojoConstructorSyncAndAsyncOptions<Pojo, CtorInput, M>
+  >
+): PojoSyncAndAsyncResult<PojoHost<Pojo, M>> {
+  return constructPojoFromInstance<Pojo, CtorInput, M>(
+    new CTorPropsClass(args[0] as CtorInput),
+    ...args,
   );
 }

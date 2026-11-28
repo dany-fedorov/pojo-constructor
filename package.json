@@ -1,22 +1,24 @@
 {
   "name": "pojo-constructor",
-  "version": "9.2.0",
+  "version": "10.0.0",
   "description": "Configuration as code helper for TypeScript.",
   "main": "./index.js",
+  "types": "./index.d.ts",
   "scripts": {
     "test": "NODE_OPTIONS='--stack-trace-limit=1000' ./node_modules/.bin/jest",
     "build": "tsc -p ./tsconfig.build.json",
-    "prepare-me": "rm -rf ./npm-module-build && npm run build",
-    "prepublish-me": "npm run prepare-me && rm -fr ./npm-module-build && mv dist ./npm-module-build && cp package.json ./npm-module-build && cp README.md ./npm-module-build",
+    "prepare-me": "rm -rf ./dist ./npm-module-build && npm run build",
+    "prepublish-me": "npm run prepare-me && mv dist ./npm-module-build && cp package.json README.md LICENSE ./npm-module-build/",
     "publish-me": "npm run prepublish-me && cd npm-module-build && npm publish --access public --registry https://registry.npmjs.org/",
     "postpublish-me": "rm -fr npm-module-build",
     "build-watch": "chokidar './src/**/*.ts' -c 'npm run build' -i './node_modules/**/*' --initial",
     "ts-file": "ts-node -r tsconfig-paths/register -T -s",
-    "test-ci": "npm run test -- --ci --coverage"
+    "test-ci": "npm run test -- --ci --coverage",
+    "test:package": "npm run prepublish-me && sh scripts/test-package.sh"
   },
   "repository": {
     "type": "git",
-    "url": "git://github.com/dany-fedorov/pojo-constructor.git"
+    "url": "git+https://github.com/dany-fedorov/pojo-constructor.git"
   },
   "homepage": "https://dany-fedorov.github.io/pojo-constructor",
   "publishConfig": {
@@ -37,9 +39,6 @@
   "license": "MIT",
   "devDependencies": {
     "@jest/types": "^28.1.3",
-    "@semantic-release/changelog": "^6.0.2",
-    "@semantic-release/exec": "^6.0.3",
-    "@semantic-release/git": "^10.0.1",
     "@tsconfig/strictest": "^1.0.2",
     "@types/debug": "^4.1.7",
     "@types/jest": "^29.2.4",
@@ -54,7 +53,6 @@
     "eslint-plugin-import": "2.27.5",
     "jest": "^28.1.2",
     "prettier": "2.8.7",
-    "semantic-release": "^19.0.5",
     "ts-jest": "^28.0.5",
     "ts-node": "^10.8.2",
     "tsconfig-paths": "^4.1.0",
@@ -64,7 +62,6 @@
   "dependencies": {
     "@esm2cjs/p-map": "^5.5.0",
     "debug": "^4.3.4",
-    "safe-stable-stringify": "^2.4.1",
-    "ts-toolbelt": "^9.6.0"
+    "safe-stable-stringify": "^2.4.1"
   }
 }

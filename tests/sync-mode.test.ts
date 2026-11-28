@@ -197,7 +197,7 @@ describe('PojoConstructorPropsSync + pojoFromSync', function () {
         { cache: cachingProxy }: PojoConstructorSyncHelpersHost<T, Input>,
       ) => cachingProxy.b(),
     };
-    const pojo = constructPojoFromInstanceSync(c);
+    const pojo = constructPojoFromInstanceSync(c, null);
     expect(pojo).toMatchInlineSnapshot(`
       PojoHost {
         "value": Object {
@@ -507,7 +507,7 @@ describe('PojoConstructorPropsSync + pojoFromSync', function () {
       },
       c: () => ({ value: 'c-string' }),
     };
-    const pojo = constructPojoFromInstanceSync(c, null, {
+    const pojo = constructPojoFromInstanceSync(c, undefined, {
       keys: () => ['a'],
     });
     expect(pojo).toMatchInlineSnapshot(`
@@ -757,7 +757,7 @@ describe('PojoConstructorPropsSync + pojoFromSync', function () {
       },
     };
     const savedCaught: unknown[] = [];
-    const pojo = constructPojoFromInstanceSync(c, null, {
+    const pojo = constructPojoFromInstanceSync(c, undefined, {
       catch(caught, options) {
         savedCaught.push({ caught, options });
       },
@@ -792,6 +792,10 @@ describe('PojoConstructorPropsSync + pojoFromSync', function () {
             "keysStack": Array [
               Object {
                 "key": "b",
+                "stage": "sync-result-method",
+              },
+              Object {
+                "key": "a",
                 "stage": "sync-result-method",
               },
             ],

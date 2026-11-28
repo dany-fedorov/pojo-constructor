@@ -143,7 +143,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
         _: any,
         {
           cache: cachingProxy,
-        }: PojoConstructorSyncAndAsyncHelpersHost<O, boolean>,
+        }: PojoConstructorSyncAndAsyncHelpersHost<O>,
       ) {
         return {
           sync: () => {
@@ -157,7 +157,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
         _: any,
         {
           cache: cachingProxy,
-        }: PojoConstructorSyncAndAsyncHelpersHost<O, boolean>,
+        }: PojoConstructorSyncAndAsyncHelpersHost<O>,
       ) {
         return {
           sync: () => {
@@ -258,7 +258,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
         _: any,
         {
           cache: cachingProxy,
-        }: PojoConstructorSyncAndAsyncHelpersHost<O, boolean>,
+        }: PojoConstructorSyncAndAsyncHelpersHost<O>,
       ) {
         return {
           async: async () => {
@@ -272,7 +272,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
         _: any,
         {
           cache: cachingProxy,
-        }: PojoConstructorSyncAndAsyncHelpersHost<O, boolean>,
+        }: PojoConstructorSyncAndAsyncHelpersHost<O>,
       ) {
         return {
           async: () => {
@@ -1204,7 +1204,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
       a: () => ({ async: async () => ({ value: 'a-string' }) }),
       b: () => ({ sync: () => ({ value: 123 }) }),
     };
-    const pojo = await constructPojoFromInstance(c, null, {
+    const pojo = await constructPojoFromInstance(c, undefined, {
       concurrency: 100,
     }).async();
     expect(pojo).toMatchInlineSnapshot(`
@@ -1353,7 +1353,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
       b: () => ({ async: async () => ({ value: 123 }) }),
       c: () => ({ sync: () => ({ value: 'c-string' }) }),
     };
-    const pojo = constructPojoFromInstance(c, null, {
+    const pojo = constructPojoFromInstance(c, undefined, {
       keys: () => ['a'],
     }).sync();
     expect(pojo).toMatchInlineSnapshot(`
@@ -1459,7 +1459,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
       }),
       b: (_, { cache }) => ({ async: () => cache.a().async!() }),
     };
-    const pojo = await constructPojoFromInstance(c, null, {
+    const pojo = await constructPojoFromInstance(c, undefined, {
       concurrency: 10,
     }).async();
     expect(pojo).toMatchInlineSnapshot(`
@@ -1527,13 +1527,13 @@ describe('PojoConstructorProps + pojoFrom', function () {
     };
     expect.assertions(2);
     try {
-      constructPojoFromInstance(c, null).sync();
+      constructPojoFromInstance(c, undefined).sync();
     } catch (caught) {
       expect(caught).toMatchInlineSnapshot(`[Error: Error!]`);
     }
 
     const caughtArr: any[] = [];
-    constructPojoFromInstance(c, null, {
+    constructPojoFromInstance(c, undefined, {
       catch: (caught, options) => {
         caughtArr.push({ caught, options });
       },
@@ -1591,13 +1591,13 @@ describe('PojoConstructorProps + pojoFrom', function () {
     };
     expect.assertions(2);
     try {
-      constructPojoFromInstance(c, null).sync();
+      constructPojoFromInstance(c, undefined).sync();
     } catch (caught) {
       expect(caught).toMatchInlineSnapshot(`[Error: Error!]`);
     }
 
     const caughtArr: any[] = [];
-    constructPojoFromInstance(c, null, {
+    constructPojoFromInstance(c, undefined, {
       catch: (caught, options) => {
         caughtArr.push({ caught, options });
       },
@@ -1651,13 +1651,13 @@ describe('PojoConstructorProps + pojoFrom', function () {
     };
     expect.assertions(2);
     try {
-      await constructPojoFromInstance(c, null).async();
+      await constructPojoFromInstance(c, undefined).async();
     } catch (caught) {
       expect(caught).toMatchInlineSnapshot(`[Error: Error!]`);
     }
 
     const caughtArr: any[] = [];
-    await constructPojoFromInstance(c, null, {
+    await constructPojoFromInstance(c, undefined, {
       catch: (caught, options) => {
         caughtArr.push({ caught, options });
       },
@@ -1711,7 +1711,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     };
     expect.assertions(2);
     try {
-      await constructPojoFromInstance(c, null, {
+      await constructPojoFromInstance(c, undefined, {
         concurrency: 10,
       }).async();
     } catch (caught) {
@@ -1719,7 +1719,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     }
 
     const caughtArr: any[] = [];
-    await constructPojoFromInstance(c, null, {
+    await constructPojoFromInstance(c, undefined, {
       concurrency: 10,
       catch: (caught, options) => {
         caughtArr.push({ caught, options });
@@ -1774,7 +1774,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     };
     expect.assertions(2);
     try {
-      await constructPojoFromInstance(c, null).async();
+      await constructPojoFromInstance(c, undefined).async();
     } catch (caught) {
       expect(caught).toMatchInlineSnapshot(`
         [Error: PojoConstructorNonErrorCaughtWrapperError: Caught non error object when resolving "a" key in "key-method"
@@ -1783,7 +1783,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     }
 
     const caughtArr: any[] = [];
-    await constructPojoFromInstance(c, null, {
+    await constructPojoFromInstance(c, undefined, {
       concurrency: 10,
       catch: (caught, options) => {
         caughtArr.push({ caught, options });
@@ -1844,7 +1844,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     };
     expect.assertions(2);
     try {
-      await constructPojoFromInstance(c, null).async();
+      await constructPojoFromInstance(c, undefined).async();
     } catch (caught) {
       expect(caught).toMatchInlineSnapshot(`
         [Error: PojoConstructorNonErrorCaughtWrapperError: Caught non error object when resolving "a" key in "key-method"
@@ -1853,7 +1853,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     }
 
     const caughtArr: any[] = [];
-    await constructPojoFromInstance(c, null, {
+    await constructPojoFromInstance(c, undefined, {
       concurrency: 10,
       catch: (caught, options) => {
         caughtArr.push({ caught, options });

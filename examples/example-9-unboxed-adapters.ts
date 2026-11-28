@@ -1,11 +1,11 @@
-import { PojoConstructorAdapters, PojoConstructorSync } from '../src';
+import { PojoConstructorAdapters, PojoConstructorSyncBoxed } from '../src';
 
 type Cfg = {
   b: string;
   a: number;
 };
 
-const ctor = PojoConstructorSync.create(
+const ctor = PojoConstructorSyncBoxed.create(
   null,
   PojoConstructorAdapters.props({ src: 'sync-unboxed', dst: 'sync' })<Cfg>({
     b() {

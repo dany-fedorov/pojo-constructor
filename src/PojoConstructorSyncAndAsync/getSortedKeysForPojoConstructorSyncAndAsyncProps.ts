@@ -6,34 +6,36 @@ const OBJ_DEFAULT_PROTOTYPE = Object.getPrototypeOf({});
 export function extractMethodKeysForPojoConstructorInstance<
   Pojo extends object,
   CtorInput,
+  M = unknown,
 >(
-  ctorProps: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput>,
+  ctorProps: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput, M>,
   isPrototype = false,
 ): Extract<keyof Pojo, string>[] {
-  const keys = Object.getOwnPropertyNames(ctorProps).filter(
-    (k) =>
-      typeof (ctorProps as any)[k] === 'function' &&
-      (!isPrototype || k !== 'constructor'),
-  );
-  const stringKeys = keys.filter((k) => typeof k === 'string');
-  const proto = Object.getPrototypeOf(ctorProps);
-  if (proto === null || proto === OBJ_DEFAULT_PROTOTYPE) {
-    return stringKeys as Extract<keyof Pojo, string>[];
-  } else {
-    return [
-      ...stringKeys,
-      ...extractMethodKeysForPojoConstructorInstance(proto, true),
-    ] as Extract<keyof Pojo, string>[];
+  const names = new Set<string>();
+  for (
+    let current: object | null = ctorProps;
+    current && current !== OBJ_DEFAULT_PROTOTYPE;
+    current = Object.getPrototypeOf(current)
+  ) {
+    for (const name of Object.getOwnPropertyNames(current)) {
+      if (name !== 'constructor' || (current === ctorProps && !isPrototype)) {
+        names.add(name);
+      }
+    }
   }
+  return Array.from(names).filter(
+    (name) => typeof Reflect.get(ctorProps, name) === 'function',
+  ) as Extract<keyof Pojo, string>[];
 }
 
 export function getSortedKeysForPojoConstructorSyncAndAsyncProps<
   Pojo extends object,
   CtorInput,
+  M = unknown,
 >(
-  ctorProps: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput>,
+  ctorProps: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput, M>,
   options?: Pick<
-    PojoConstructorSyncAndAsyncOptions<Pojo, CtorInput>,
+    PojoConstructorSyncAndAsyncOptions<Pojo, CtorInput, M>,
     'keys' | 'sortKeys'
   >,
 ): Extract<keyof Pojo, string>[] {
@@ -43,7 +45,7 @@ export function getSortedKeysForPojoConstructorSyncAndAsyncProps<
       : extractMethodKeysForPojoConstructorInstance(ctorProps);
   const sortedKeys =
     typeof options?.sortKeys !== 'function'
-      ? keys.slice().sort((a, b) => ((a as string) <= (b as string) ? -1 : 1))
+      ? keys.slice().sort()
       : options.sortKeys(keys);
   return sortedKeys as Extract<keyof Pojo, string>[];
 }

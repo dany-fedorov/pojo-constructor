@@ -1,0 +1,32 @@
+{
+  "name": "POJO Constructor",
+  "entryPoints": [
+    "src/index.ts"
+  ],
+  "tsconfig": "tsconfig.build.json",
+  "readme": "README.md",
+  "out": "docs",
+  "navigationLinks": {
+    "GitHub": "https://github.com/dany-fedorov/pojo-constructor",
+    "npm": "https://www.npmjs.com/package/pojo-constructor"
+  },
+  "intentionallyNotExported": [
+    "PojoPath.ts:NestedPath",
+    "PojoPath.ts:PropertyValue",
+    "PojoConstructorAdapters.ts:ConstructorByMode",
+    "PojoConstructorAdapters.ts:Destination",
+    "PojoConstructorAdapters.ts:PlainExtras",
+    "PojoConstructorAdapters.ts:PropFnByMode",
+    "PojoConstructorAdapters.ts:PropsByMode",
+    "PojoConstructorAdapters.ts:ProxyByMode",
+    "CompanionAdapters.ts:Presence",
+    "CompanionAdapters.ts:SasBoxModes",
+    "definePojo.ts:BuildInput",
+    "definePojo.ts:DefinitionHelpers",
+    "definePojo.ts:DefinitionResult",
+    "definePojo.ts:FieldKey",
+    "definePojo.ts:GuaranteedKeys",
+    "definePojo.ts:OpenKey",
+    "definePojo.ts:Projection"
+  ]
+}
