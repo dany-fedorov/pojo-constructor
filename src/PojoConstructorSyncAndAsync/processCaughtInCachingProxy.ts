@@ -3,23 +3,22 @@ import {
   PojoKeyProcessingStage,
 } from './errors';
 
+export type FailurePath = { key: string; stage: PojoKeyProcessingStage }[];
+export type ReportFailure = (error: unknown, path: FailurePath) => void;
+
 export const processCaughtInCachingProxy = (
   caught: unknown,
-  pojoConstructorStackEntry: { key: string; stage: PojoKeyProcessingStage },
-): unknown => {
-  if (caught instanceof Error) {
-    if (!Array.isArray((caught as any).pojoConstructorStack)) {
-      (caught as any).pojoConstructorStack = [];
-    }
-    (caught as any).pojoConstructorStack = [
-      { ...pojoConstructorStackEntry },
-      ...(caught as any).pojoConstructorStack,
-    ];
-    return caught;
-  } else {
-    return new PojoConstructorNonErrorCaughtWrapperError(
-      caught,
-      pojoConstructorStackEntry,
-    );
-  }
+  entry: FailurePath[number],
+  dependencyPath?: FailurePath,
+  report?: ReportFailure,
+): Error => {
+  const error =
+    caught instanceof Error
+      ? caught
+      : new PojoConstructorNonErrorCaughtWrapperError(caught, entry);
+  const path = [entry, ...(dependencyPath ?? [])];
+  // The callback also carries paths for errors that do not allow new properties.
+  Reflect.set(error, 'pojoConstructorStack', path);
+  report?.(error, path);
+  return error;
 };

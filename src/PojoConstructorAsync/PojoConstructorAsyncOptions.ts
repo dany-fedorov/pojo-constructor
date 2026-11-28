@@ -2,5 +2,6 @@ import type { PojoConstructorSyncAndAsyncOptions } from '../PojoConstructorSyncA
 
 export type PojoConstructorAsyncOptions<
   Pojo extends object,
-  CtorInput,
-> = PojoConstructorSyncAndAsyncOptions<Pojo, CtorInput>;
+  CtorInput = undefined,
+  M = unknown,
+> = PojoConstructorSyncAndAsyncOptions<Pojo, CtorInput, M>;

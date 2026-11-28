@@ -1,3 +1,16 @@
+## 10.0.0
+
+### Breaking changes
+
+- Unqualified constructors now accept raw field values and return plain objects. Migrate v9 field-result definitions to the corresponding `Boxed` constructors and types.
+- Constructor input defaults to `undefined`. Builds with a declared required input now require an argument in TypeScript.
+
+### Features
+
+- Compose field definitions and select the public fields with `definePojo(...).select(...)`. Each sync or async build gets a fresh cache.
+- Adapt SAS Box acquisition and Val Box snapshots with `fromSasBox` and `fromValBox`. Field factories can take typed services resolved by DI Bag.
+- Boxed results support typed metadata and named variants. Constructor-wide decorators are available through `propsDecorators`.
+
 # [9.2.0](https://github.com/dany-fedorov/pojo-constructor/compare/v9.1.2...v9.2.0) (2023-02-14)
 
 

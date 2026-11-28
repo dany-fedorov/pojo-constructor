@@ -1,8 +1,8 @@
 import {
   PojoConstructorAdapters,
   PojoConstructorDecorators,
-  PojoConstructorSyncAndAsync,
-  PojoConstructorSyncAndAsyncProps,
+  PojoConstructorSyncAndAsyncBoxed,
+  PojoConstructorSyncAndAsyncBoxedProps,
 } from '../src';
 
 type Cfg = {
@@ -10,12 +10,12 @@ type Cfg = {
   a: number;
 };
 
-const ctor = PojoConstructorSyncAndAsync.create<Cfg>(
+const ctor = PojoConstructorSyncAndAsyncBoxed.create<Cfg>(
   null,
-  PojoConstructorDecorators.props<PojoConstructorSyncAndAsyncProps<Cfg>>(
+  PojoConstructorDecorators.props<PojoConstructorSyncAndAsyncBoxedProps<Cfg>>(
     (target, key) => {
       return function (...rest) {
-        return PojoConstructorSyncAndAsync.sasFromSync(() => {
+        return PojoConstructorSyncAndAsyncBoxed.sasFromSync(() => {
           const res: any = (target as any)[key](...rest).sync();
           return {
             ...res,
@@ -46,12 +46,12 @@ const ctor = PojoConstructorSyncAndAsync.create<Cfg>(
 
 const main = async () => {
   const pojoHost = await ctor
-    .pojo(null, {
-      _experimental_syncAndAsyncPropsDecorators: [
-        PojoConstructorDecorators.props<PojoConstructorSyncAndAsyncProps<Cfg>>(
+    .pojo(undefined, {
+      propsDecorators: [
+        PojoConstructorDecorators.props<PojoConstructorSyncAndAsyncBoxedProps<Cfg>>(
           (target, key) => {
             return function (...rest) {
-              return PojoConstructorSyncAndAsync.sasFromSync(() => {
+              return PojoConstructorSyncAndAsyncBoxed.sasFromSync(() => {
                 const res: any = (target as any)[key](...rest).sync();
                 return {
                   ...res,

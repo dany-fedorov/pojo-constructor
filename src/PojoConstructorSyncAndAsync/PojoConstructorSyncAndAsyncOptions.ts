@@ -11,13 +11,14 @@ export type PojoConstructorOptionsCatchFn = {
 
 export type PojoConstructorSyncAndAsyncOptions<
   Pojo extends object,
-  CtorInput,
+  CtorInput = undefined,
+  M = unknown,
 > = {
   /**
    * A function that produces a list of string property names that should be applied to the Pojo Constructor.
    *
    * @default
-   * By default, {@link extractMethodKeysForPojoConstructorInstance} function is applied.<br>
+   * By default, `extractMethodKeysForPojoConstructorInstance` function is applied.<br>
    * It works like this:
    * - Use Object.getOwnPropertyNames on ctor
    * - Keep only typeof "function" properties and exclude "constructor" property
@@ -26,7 +27,7 @@ export type PojoConstructorSyncAndAsyncOptions<
    */
   keys?: () => Extract<keyof Pojo, string>[];
   /**
-   * A function that takes property names produces either by `keys` function or by default {@link extractMethodKeysForPojoConstructorInstance} function
+   * A function that takes property names produces either by `keys` function or by default `extractMethodKeysForPojoConstructorInstance` function
    * and returns them sorted.
    * Property names will be processed in this order, unless `concurrency` option is set.
    *
@@ -48,13 +49,17 @@ export type PojoConstructorSyncAndAsyncOptions<
    * Used by `cachingProxy` to only evaluate property once.
    * Default is identity function - `(x) => x`
    */
-  cacheKeyFromConstructorInput?: (input?: CtorInput) => unknown;
+  cacheKeyFromConstructorInput?: (input: CtorInput) => unknown;
   /**
    * Is called when property constructor method throws an error.
    */
   catch?: (caught: unknown, options: PojoConstructorOptionsCatchFn) => unknown;
   name?: string;
+  propsDecorators?: ((
+    obj: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput, M>,
+  ) => PojoConstructorSyncAndAsyncProps<Pojo, CtorInput, M>)[];
+  /** @deprecated Use propsDecorators. */
   _experimental_syncAndAsyncPropsDecorators?: ((
-    obj: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput>,
-  ) => PojoConstructorSyncAndAsyncProps<Pojo, CtorInput>)[];
+    obj: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput, M>,
+  ) => PojoConstructorSyncAndAsyncProps<Pojo, CtorInput, M>)[];
 };

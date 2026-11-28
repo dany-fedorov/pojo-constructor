@@ -1,3 +1,9 @@
+import { declaredVariantNames } from './PojoConstructorSyncAndAsync/utils';
+import {
+  PojoConstructorSync as RawSync,
+  PojoConstructorAsync as RawAsync,
+  PojoConstructorSyncAndAsync as RawCombined,
+} from './UnboxedConstructors';
 import type {
   PojoConstructorAsyncPropFn,
   PojoConstructorAsyncProps,
@@ -21,11 +27,15 @@ import type {
   PojoConstructorSyncAndAsyncUnboxedPropFn,
   PojoConstructorSyncAndAsyncUnboxedProps,
   PojoConstructorSyncAndAsyncUnboxedProxy,
-  PojoMetadata,
+  PojoConstructorResult,
+  PojoConstructorPropMethodResult,
+  PojoSyncOrAsyncResult,
 } from './PojoConstructorSyncAndAsync/PojoConstructorSyncAndAsyncProps';
 import {
+  decorateProperties,
   decoratePojoConstructorMethods,
   isPropNameProxiable,
+  syncBackedFields,
 } from './PojoConstructorSyncAndAsync/PojoConstructorSyncAndAsyncProxiesHost';
 import {
   PojoConstructorSyncHelpersHost,
@@ -35,13 +45,16 @@ import {
   PojoConstructorAsyncHelpersHost,
   PojoConstructorAsyncUnboxedHelpersHost,
 } from './PojoConstructorAsync/PojoConstructorAsyncHelpersHost';
-import { PojoConstructorSyncAndAsyncHelpersHost } from './PojoConstructorSyncAndAsync/PojoConstructorSyncAndAsyncHelpersHost';
+import {
+  PojoConstructorSyncAndAsyncHelpersHost,
+  PojoConstructorSyncAndAsyncUnboxedHelpersHost,
+} from './PojoConstructorSyncAndAsync/PojoConstructorSyncAndAsyncHelpersHost';
 import { PojoConstructorSync } from './PojoConstructorSync/PojoConstructorSync';
 import { PojoConstructorSyncAndAsync } from './PojoConstructorSyncAndAsync/PojoConstructorSyncAndAsync';
 import { PojoConstructorAsync } from './PojoConstructorAsync/PojoConstructorAsync';
 
-type PojoConstructorAdapterSrc = PojoConstructorAdapterDst | 'plain';
-type PojoConstructorAdapterDst =
+export type PojoConstructorAdapterSrc = PojoConstructorAdapterDst | 'plain';
+export type PojoConstructorAdapterDst =
   | 'sync'
   | 'sync-unboxed'
   | 'async'
@@ -56,322 +69,203 @@ export function decoratePlainObject<T extends object>(
     key: Extract<keyof T, string>,
   ) => (...args: any[]) => unknown,
 ): unknown {
-  const proxy = new Proxy(obj, {
-    get(target: T, propName: string | symbol): unknown {
-      if (!isPropNameProxiable(propName)) {
-        // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-        // @ts-ignore
-        return target[propName];
-      }
-      return makeDecorator(target, propName as Extract<keyof T, string>);
-    },
-  });
-  return proxy;
+  return decorateProperties(obj, (target, key) =>
+    isPropNameProxiable(key)
+      ? makeDecorator(target, key as Extract<keyof T, string>)
+      : Reflect.get(target, key),
+  );
 }
 
-type ProxyAdapterFunction<
-  SrcType extends PojoConstructorAdapterSrc,
-  DstType extends PojoConstructorAdapterDst,
-> = SrcType extends 'sync'
-  ? <Pojo extends object, CtorInput = unknown>(
-      srcInstance: PojoConstructorSyncProxy<Pojo, CtorInput>,
-    ) => DstType extends 'sync'
-      ? PojoConstructorSyncProxy<Pojo, CtorInput>
-      : DstType extends 'sync-unboxed'
-      ? PojoConstructorSyncUnboxedProxy<Pojo, CtorInput>
-      : DstType extends 'async'
-      ? PojoConstructorAsyncProxy<Pojo, CtorInput>
-      : DstType extends 'async-unboxed'
-      ? PojoConstructorAsyncUnboxedProxy<Pojo, CtorInput>
-      : DstType extends 'sync-and-async'
-      ? PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput>
-      : DstType extends 'sync-and-async-unboxed'
-      ? PojoConstructorSyncAndAsyncUnboxedProxy<Pojo, CtorInput>
-      : never
-  : SrcType extends 'async'
-  ? <Pojo extends object, CtorInput = unknown>(
-      srcInstance: PojoConstructorAsyncProxy<Pojo, CtorInput>,
-    ) => DstType extends 'async'
-      ? PojoConstructorAsyncProxy<Pojo, CtorInput>
-      : DstType extends 'async-unboxed'
-      ? PojoConstructorAsyncUnboxedProxy<Pojo, CtorInput>
-      : DstType extends 'sync-and-async'
-      ? PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput>
-      : DstType extends 'sync-and-async-unboxed'
-      ? PojoConstructorSyncAndAsyncUnboxedProxy<Pojo, CtorInput>
-      : never
-  : SrcType extends 'sync-and-async'
-  ? <Pojo extends object, CtorInput = unknown>(
-      srcInstance: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput>,
-    ) => DstType extends 'sync'
-      ? PojoConstructorSyncProxy<Pojo, CtorInput>
-      : DstType extends 'sync-unboxed'
-      ? PojoConstructorSyncUnboxedProxy<Pojo, CtorInput>
-      : DstType extends 'async'
-      ? PojoConstructorAsyncProxy<Pojo, CtorInput>
-      : DstType extends 'async-unboxed'
-      ? PojoConstructorAsyncUnboxedProxy<Pojo, CtorInput>
-      : DstType extends 'sync-and-async'
-      ? PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput>
-      : DstType extends 'sync-and-async-unboxed'
-      ? PojoConstructorSyncAndAsyncUnboxedProxy<Pojo, CtorInput>
-      : never
-  : SrcType extends 'plain'
-  ? <Pojo extends object, CtorInput = unknown>(
-      srcInstance: Pojo,
-      extra?: { metadata?: PojoMetadata<Pojo> },
-    ) => DstType extends 'sync'
-      ? PojoConstructorSyncProxy<Pojo, CtorInput>
-      : DstType extends 'sync-unboxed'
-      ? PojoConstructorSyncUnboxedProxy<Pojo, CtorInput>
-      : DstType extends 'async'
-      ? PojoConstructorAsyncProxy<Pojo, CtorInput>
-      : DstType extends 'async-unboxed'
-      ? PojoConstructorAsyncUnboxedProxy<Pojo, CtorInput>
-      : DstType extends 'sync-and-async'
-      ? PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput>
-      : DstType extends 'sync-and-async-unboxed'
-      ? PojoConstructorSyncAndAsyncUnboxedProxy<Pojo, CtorInput>
-      : never
+type Destination<
+  S extends PojoConstructorAdapterSrc,
+  D extends PojoConstructorAdapterDst,
+> = S extends 'async' | 'async-unboxed'
+  ? Exclude<D, 'sync' | 'sync-unboxed'>
+  : D;
+
+type PlainExtras<P extends object, M> = Omit<
+  PojoConstructorResult<P, M>,
+  'value'
+>;
+
+type ProxyByMode<P extends object, I, M> = {
+  'sync': PojoConstructorSyncProxy<P, I, M>;
+  'sync-unboxed': PojoConstructorSyncUnboxedProxy<P, I>;
+  'async': PojoConstructorAsyncProxy<P, I, M>;
+  'async-unboxed': PojoConstructorAsyncUnboxedProxy<P, I>;
+  'sync-and-async': PojoConstructorSyncAndAsyncProxy<P, I, M>;
+  'sync-and-async-unboxed': PojoConstructorSyncAndAsyncUnboxedProxy<P, I>;
+};
+
+type PropsByMode<P extends object, I, M> = {
+  'sync': PojoConstructorSyncProps<P, I, M>;
+  'sync-unboxed': PojoConstructorSyncUnboxedProps<P, I>;
+  'async': PojoConstructorAsyncProps<P, I, M>;
+  'async-unboxed': PojoConstructorAsyncUnboxedProps<P, I>;
+  'sync-and-async': PojoConstructorSyncAndAsyncProps<P, I, M>;
+  'sync-and-async-unboxed': PojoConstructorSyncAndAsyncUnboxedProps<P, I>;
+};
+
+type PropFnByMode<P extends object, K extends keyof P, I, M> = {
+  'sync': PojoConstructorSyncPropFn<P, P[K], I, M>;
+  'sync-unboxed': PojoConstructorSyncUnboxedPropFn<P, P[K], I>;
+  'async': PojoConstructorAsyncPropFn<P, P[K], I, M>;
+  'async-unboxed': PojoConstructorAsyncUnboxedPropFn<P, P[K], I>;
+  'sync-and-async': PojoConstructorSyncAndAsyncPropFn<P, P[K], I, M>;
+  'sync-and-async-unboxed': PojoConstructorSyncAndAsyncUnboxedPropFn<
+    P,
+    P[K],
+    I
+  >;
+};
+
+type ConstructorByMode<P extends object, I, M> = {
+  'sync': PojoConstructorSync<P, I, M>;
+  'async': PojoConstructorAsync<P, I, M>;
+  'sync-and-async': PojoConstructorSyncAndAsync<P, I, M>;
+  'sync-unboxed': RawSync<P, I>;
+  'async-unboxed': RawAsync<P, I>;
+  'sync-and-async-unboxed': RawCombined<P, I>;
+};
+
+export type ProxyAdapterFunction<
+  S extends PojoConstructorAdapterSrc,
+  D extends PojoConstructorAdapterDst,
+> = S extends 'plain'
+  ? <P extends object, I = undefined, M = unknown>(
+      value: P,
+      extra?: PlainExtras<P, M>,
+    ) => ProxyByMode<P, I, M>[Destination<S, D>]
+  : <P extends object, I = undefined, M = unknown>(
+      source: ProxyByMode<P, I, M>[Extract<S, PojoConstructorAdapterDst>],
+    ) => ProxyByMode<P, I, M>[Destination<S, D>];
+
+export type PropsAdapterFunction<
+  S extends PojoConstructorAdapterSrc,
+  D extends PojoConstructorAdapterDst,
+> = S extends 'plain'
+  ? <P extends object, I = undefined, M = unknown>(
+      value: P,
+      extra?: PlainExtras<P, M>,
+    ) => PropsByMode<P, I, M>[Destination<S, D>]
+  : <P extends object, I = undefined, M = unknown>(
+      source: PropsByMode<P, I, M>[Extract<S, PojoConstructorAdapterDst>],
+    ) => PropsByMode<P, I, M>[Destination<S, D>];
+
+export type PropAdapterFunction<
+  S extends PojoConstructorAdapterSrc,
+  D extends PojoConstructorAdapterDst,
+> = <P extends object, K extends keyof P, I = undefined, M = unknown>(
+  key: K,
+  field: S extends 'plain'
+    ? P[K]
+    : PropFnByMode<P, K, I, M>[Extract<S, PojoConstructorAdapterDst>],
+  extra?: S extends 'plain'
+    ? Omit<PojoConstructorPropMethodResult<P[K], M>, 'value'>
+    : never,
+) => PropFnByMode<P, K, I, M>[Destination<S, D>];
+
+export type PojoConstructorAdapterFunction<
+  S extends PojoConstructorAdapterSrc,
+  D extends PojoConstructorAdapterDst,
+> = S extends 'plain'
+  ? <P extends object, I = undefined, M = unknown>(
+      value: P,
+      extra?: PlainExtras<P, M>,
+    ) => ConstructorByMode<P, I, M>[Destination<S, D>]
+  : S extends 'sync'
+  ? <P extends object, I = undefined, M = unknown>(
+      source: PojoConstructorSync<P, I, M>,
+    ) => ConstructorByMode<P, I, M>[Destination<S, D>]
+  : S extends 'async'
+  ? <P extends object, I = undefined, M = unknown>(
+      source: PojoConstructorAsync<P, I, M>,
+    ) => ConstructorByMode<P, I, M>[Destination<S, D>]
+  : S extends 'sync-and-async'
+  ? <P extends object, I = undefined, M = unknown>(
+      source: PojoConstructorSyncAndAsync<P, I, M>,
+    ) => ConstructorByMode<P, I, M>[Destination<S, D>]
+  : S extends 'sync-unboxed'
+  ? <P extends object, I = undefined>(
+      source: RawSync<P, I>,
+    ) => ConstructorByMode<P, I, unknown>[D]
+  : S extends 'async-unboxed'
+  ? <P extends object, I = undefined>(
+      source: RawAsync<P, I>,
+    ) => ConstructorByMode<P, I, unknown>[Destination<S, D>]
+  : S extends 'sync-and-async-unboxed'
+  ? <P extends object, I = undefined>(
+      source: RawCombined<P, I>,
+    ) => ConstructorByMode<P, I, unknown>[D]
   : never;
 
-type PropAdapterFunction<
-  SrcType extends PojoConstructorAdapterSrc,
-  DstType extends PojoConstructorAdapterDst,
-> = SrcType extends 'sync'
-  ? <Pojo extends object, Key extends keyof Pojo, CtorInput = unknown>(
-      key: Key,
-      srcFn: PojoConstructorSyncPropFn<Pojo, Pojo[Key], CtorInput>,
-    ) => DstType extends 'sync'
-      ? PojoConstructorSyncPropFn<Pojo, Pojo[Key], CtorInput>
-      : DstType extends 'sync-unboxed'
-      ? PojoConstructorSyncUnboxedPropFn<Pojo, Pojo[Key], CtorInput>
-      : DstType extends 'async'
-      ? PojoConstructorAsyncPropFn<Pojo, Pojo[Key], CtorInput>
-      : DstType extends 'async-unboxed'
-      ? PojoConstructorAsyncUnboxedPropFn<Pojo, Pojo[Key], CtorInput>
-      : DstType extends 'sync-and-async'
-      ? PojoConstructorSyncAndAsyncPropFn<Pojo, Pojo[Key], CtorInput>
-      : DstType extends 'sync-and-async-unboxed'
-      ? PojoConstructorSyncAndAsyncUnboxedPropFn<Pojo, Pojo[Key], CtorInput>
-      : never
-  : SrcType extends 'sync-unboxed'
-  ? <Pojo extends object, Key extends keyof Pojo, CtorInput = unknown>(
-      key: Key,
-      srcFn: PojoConstructorSyncUnboxedPropFn<Pojo, Pojo[Key], CtorInput>,
-    ) => DstType extends 'sync'
-      ? PojoConstructorSyncPropFn<Pojo, Pojo[Key], CtorInput>
-      : DstType extends 'sync-unboxed'
-      ? PojoConstructorSyncUnboxedPropFn<Pojo, Pojo[Key], CtorInput>
-      : DstType extends 'async'
-      ? PojoConstructorAsyncPropFn<Pojo, Pojo[Key], CtorInput>
-      : DstType extends 'async-unboxed'
-      ? PojoConstructorAsyncUnboxedPropFn<Pojo, Pojo[Key], CtorInput>
-      : DstType extends 'sync-and-async'
-      ? PojoConstructorSyncAndAsyncPropFn<Pojo, Pojo[Key], CtorInput>
-      : DstType extends 'sync-and-async-unboxed'
-      ? PojoConstructorSyncAndAsyncUnboxedPropFn<Pojo, Pojo[Key], CtorInput>
-      : never
-  : SrcType extends 'async'
-  ? <Pojo extends object, CtorInput = unknown>(
-      srcFn: PojoConstructorAsyncPropFn<Pojo, Pojo[keyof Pojo], CtorInput>,
-    ) => DstType extends 'async'
-      ? PojoConstructorAsyncPropFn<Pojo, Pojo[keyof Pojo], CtorInput>
-      : DstType extends 'async-unboxed'
-      ? PojoConstructorAsyncUnboxedPropFn<Pojo, Pojo[keyof Pojo], CtorInput>
-      : DstType extends 'sync-and-async'
-      ? PojoConstructorSyncAndAsyncPropFn<Pojo, Pojo[keyof Pojo], CtorInput>
-      : DstType extends 'sync-and-async-unboxed'
-      ? PojoConstructorSyncAndAsyncUnboxedPropFn<
-          Pojo,
-          Pojo[keyof Pojo],
-          CtorInput
-        >
-      : never
-  : SrcType extends 'sync-and-async'
-  ? <Pojo extends object, CtorInput = unknown>(
-      srcFn: PojoConstructorSyncAndAsyncPropFn<
-        Pojo,
-        Pojo[keyof Pojo],
-        CtorInput
-      >,
-    ) => DstType extends 'sync'
-      ? PojoConstructorSyncPropFn<Pojo, Pojo[keyof Pojo], CtorInput>
-      : DstType extends 'sync-unboxed'
-      ? PojoConstructorSyncUnboxedPropFn<Pojo, Pojo[keyof Pojo], CtorInput>
-      : DstType extends 'async'
-      ? PojoConstructorAsyncPropFn<Pojo, Pojo[keyof Pojo], CtorInput>
-      : DstType extends 'async-unboxed'
-      ? PojoConstructorAsyncUnboxedPropFn<Pojo, Pojo[keyof Pojo], CtorInput>
-      : DstType extends 'sync-and-async'
-      ? PojoConstructorSyncAndAsyncPropFn<Pojo, Pojo[keyof Pojo], CtorInput>
-      : DstType extends 'sync-and-async-unboxed'
-      ? PojoConstructorSyncAndAsyncUnboxedPropFn<
-          Pojo,
-          Pojo[keyof Pojo],
-          CtorInput
-        >
-      : never
-  : SrcType extends 'plain'
-  ? <Pojo extends object, CtorInput = unknown>(
-      src: Pojo[keyof Pojo],
-      extra?: { metadata?: unknown },
-    ) => DstType extends 'sync'
-      ? PojoConstructorSyncPropFn<Pojo, Pojo[keyof Pojo], CtorInput>
-      : DstType extends 'sync-unboxed'
-      ? PojoConstructorSyncUnboxedPropFn<Pojo, Pojo[keyof Pojo], CtorInput>
-      : DstType extends 'async'
-      ? PojoConstructorAsyncPropFn<Pojo, Pojo[keyof Pojo], CtorInput>
-      : DstType extends 'async-unboxed'
-      ? PojoConstructorAsyncUnboxedPropFn<Pojo, Pojo[keyof Pojo], CtorInput>
-      : DstType extends 'sync-and-async'
-      ? PojoConstructorSyncAndAsyncPropFn<Pojo, Pojo[keyof Pojo], CtorInput>
-      : DstType extends 'sync-and-async-unboxed'
-      ? PojoConstructorSyncAndAsyncUnboxedPropFn<
-          Pojo,
-          Pojo[keyof Pojo],
-          CtorInput
-        >
-      : never
-  : never;
+function mapCombined<S, D>(
+  source: PojoSyncOrAsyncResult<S>,
+  convert: (value: S) => D,
+): PojoSyncOrAsyncResult<D> {
+  const sync = source.sync && (() => convert(source.sync!()));
+  const async = source.async
+    ? async () => convert(await source.async!())
+    : async () => sync!();
+  return sync ? { sync, async } : { async };
+}
 
-type PropsAdapterFunction<
-  SrcType extends PojoConstructorAdapterSrc,
-  DstType extends PojoConstructorAdapterDst,
-> = SrcType extends 'sync'
-  ? <Pojo extends object, CtorInput = unknown>(
-      srcInstance: PojoConstructorSyncProps<Pojo, CtorInput>,
-    ) => DstType extends 'sync'
-      ? PojoConstructorSyncProps<Pojo, CtorInput>
-      : DstType extends 'sync-unboxed'
-      ? PojoConstructorSyncProps<Pojo, CtorInput>
-      : DstType extends 'async'
-      ? PojoConstructorAsyncProps<Pojo, CtorInput>
-      : DstType extends 'async-unboxed'
-      ? PojoConstructorAsyncUnboxedProps<Pojo, CtorInput>
-      : DstType extends 'sync-and-async'
-      ? PojoConstructorSyncAndAsyncProps<Pojo, CtorInput>
-      : DstType extends 'sync-and-async-unboxed'
-      ? PojoConstructorSyncAndAsyncUnboxedProps<Pojo, CtorInput>
-      : never
-  : SrcType extends 'sync-unboxed'
-  ? <Pojo extends object, CtorInput = unknown>(
-      srcInstance: PojoConstructorSyncUnboxedProps<Pojo, CtorInput>,
-    ) => DstType extends 'sync'
-      ? PojoConstructorSyncProps<Pojo, CtorInput>
-      : DstType extends 'sync-unboxed'
-      ? PojoConstructorSyncProps<Pojo, CtorInput>
-      : DstType extends 'async'
-      ? PojoConstructorAsyncProps<Pojo, CtorInput>
-      : DstType extends 'async-unboxed'
-      ? PojoConstructorAsyncUnboxedProps<Pojo, CtorInput>
-      : DstType extends 'sync-and-async'
-      ? PojoConstructorSyncAndAsyncProps<Pojo, CtorInput>
-      : DstType extends 'sync-and-async-unboxed'
-      ? PojoConstructorSyncAndAsyncUnboxedProps<Pojo, CtorInput>
-      : never
-  : SrcType extends 'async'
-  ? <Pojo extends object, CtorInput = unknown>(
-      srcInstance: PojoConstructorAsyncProps<Pojo, CtorInput>,
-    ) => DstType extends 'async'
-      ? PojoConstructorAsyncProps<Pojo, CtorInput>
-      : DstType extends 'async-unboxed'
-      ? PojoConstructorAsyncUnboxedProps<Pojo, CtorInput>
-      : DstType extends 'sync-and-async'
-      ? PojoConstructorSyncAndAsyncProps<Pojo, CtorInput>
-      : DstType extends 'sync-and-async-unboxed'
-      ? PojoConstructorSyncAndAsyncUnboxedProps<Pojo, CtorInput>
-      : never
-  : SrcType extends 'async-unboxed'
-  ? <Pojo extends object, CtorInput = unknown>(
-      srcInstance: PojoConstructorAsyncProps<Pojo, CtorInput>,
-    ) => DstType extends 'async'
-      ? PojoConstructorAsyncProps<Pojo, CtorInput>
-      : DstType extends 'async-unboxed'
-      ? PojoConstructorAsyncUnboxedProps<Pojo, CtorInput>
-      : DstType extends 'sync-and-async'
-      ? PojoConstructorSyncAndAsyncProps<Pojo, CtorInput>
-      : DstType extends 'sync-and-async-unboxed'
-      ? PojoConstructorSyncAndAsyncUnboxedProps<Pojo, CtorInput>
-      : never
-  : SrcType extends 'sync-and-async'
-  ? <Pojo extends object, CtorInput = unknown>(
-      srcInstance: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput>,
-    ) => DstType extends 'sync'
-      ? PojoConstructorSyncProps<Pojo, CtorInput>
-      : DstType extends 'sync-unboxed'
-      ? PojoConstructorSyncProps<Pojo, CtorInput>
-      : DstType extends 'async'
-      ? PojoConstructorAsyncProps<Pojo, CtorInput>
-      : DstType extends 'async-unboxed'
-      ? PojoConstructorAsyncUnboxedProps<Pojo, CtorInput>
-      : DstType extends 'sync-and-async'
-      ? PojoConstructorSyncAndAsyncProps<Pojo, CtorInput>
-      : DstType extends 'sync-and-async-unboxed'
-      ? PojoConstructorSyncAndAsyncUnboxedProps<Pojo, CtorInput>
-      : never
-  : SrcType extends 'plain'
-  ? <Pojo extends object, CtorInput = unknown>(
-      srcInstance: Pojo,
-      extra?: { metadata?: PojoMetadata<Pojo> },
-    ) => DstType extends 'sync'
-      ? PojoConstructorSyncProps<Pojo, CtorInput>
-      : DstType extends 'sync-unboxed'
-      ? PojoConstructorSyncProps<Pojo, CtorInput>
-      : DstType extends 'async'
-      ? PojoConstructorAsyncProps<Pojo, CtorInput>
-      : DstType extends 'async-unboxed'
-      ? PojoConstructorAsyncUnboxedProps<Pojo, CtorInput>
-      : DstType extends 'sync-and-async'
-      ? PojoConstructorSyncAndAsyncProps<Pojo, CtorInput>
-      : DstType extends 'sync-and-async-unboxed'
-      ? PojoConstructorSyncAndAsyncUnboxedProps<Pojo, CtorInput>
-      : never
-  : never;
+function plainField(
+  source: object,
+  metadata: object | undefined,
+  key: PropertyKey,
+) {
+  const field: PojoConstructorPropMethodResult<unknown> = {};
+  if (key in source) field.value = Reflect.get(source, key);
+  if (metadata && key in metadata) field.metadata = Reflect.get(metadata, key);
+  return field;
+}
 
-type PojoConstructorAdapterFunction<
-  SrcType extends PojoConstructorAdapterSrc,
-  DstType extends PojoConstructorAdapterDst,
-> = SrcType extends 'sync'
-  ? <Pojo extends object, CtorInput = unknown>(
-      srcInstance: PojoConstructorSync<Pojo, CtorInput>,
-    ) => DstType extends 'sync'
-      ? PojoConstructorSync<Pojo, CtorInput>
-      : DstType extends 'async'
-      ? PojoConstructorAsync<Pojo, CtorInput>
-      : DstType extends 'sync-and-async'
-      ? PojoConstructorSyncAndAsync<Pojo, CtorInput>
-      : never
-  : SrcType extends 'async'
-  ? <Pojo extends object, CtorInput = unknown>(
-      srcInstance: PojoConstructorAsync<Pojo, CtorInput>,
-    ) => DstType extends 'async'
-      ? PojoConstructorAsync<Pojo, CtorInput>
-      : DstType extends 'sync-and-async'
-      ? PojoConstructorSyncAndAsync<Pojo, CtorInput>
-      : never
-  : SrcType extends 'sync-and-async'
-  ? <Pojo extends object, CtorInput = unknown>(
-      srcInstance: PojoConstructorSyncAndAsync<Pojo, CtorInput>,
-    ) => DstType extends 'sync'
-      ? PojoConstructorSync<Pojo, CtorInput>
-      : DstType extends 'async'
-      ? PojoConstructorAsync<Pojo, CtorInput>
-      : DstType extends 'sync-and-async'
-      ? PojoConstructorSyncAndAsync<Pojo, CtorInput>
-      : never
-  : SrcType extends 'plain'
-  ? <Pojo extends object, CtorInput = unknown>(
-      srcInstance: Pojo,
-      extra?: { metadata?: PojoMetadata<Pojo> },
-    ) => DstType extends 'sync'
-      ? PojoConstructorSync<Pojo, CtorInput>
-      : DstType extends 'async'
-      ? PojoConstructorAsync<Pojo, CtorInput>
-      : DstType extends 'sync-and-async'
-      ? PojoConstructorSyncAndAsync<Pojo, CtorInput>
-      : never
-  : never;
+// Extra keys may exist only in the metadata or in one alternative object.
+// Use a separate proxy target so frozen input objects can also be adapted.
+function plainProperties<P extends object, M>(
+  value: P,
+  extra?: PlainExtras<P, M>,
+) {
+  const variants = Object.entries(extra?.variants ?? {});
+  return new Proxy(Object.create(null), {
+    getPrototypeOf: () => Object.getPrototypeOf(value),
+    ownKeys() {
+      return Array.from(
+        new Set([
+          ...Reflect.ownKeys(value),
+          ...Object.keys(extra?.metadata ?? {}),
+          ...variants.flatMap(([, v]) => [
+            ...Object.keys(v.value),
+            ...Object.keys(v.metadata ?? {}),
+          ]),
+        ]),
+      );
+    },
+    getOwnPropertyDescriptor(_, key) {
+      return {
+        configurable: true,
+        enumerable:
+          Object.getOwnPropertyDescriptor(value, key)?.enumerable ?? true,
+      };
+    },
+    get(_, key) {
+      if (key === declaredVariantNames) return variants.map(([name]) => name);
+      if (typeof key !== 'string') return Reflect.get(value, key);
+      return () => {
+        const field = plainField(value, extra?.metadata, key);
+        if (variants.length)
+          field.variants = Object.fromEntries(
+            variants.map(([name, v]) => [
+              name,
+              plainField(v.value, v.metadata, key),
+            ]),
+          );
+        return field;
+      };
+    },
+  });
+}
 
 function pojoConstructorAdapt<
   SrcType extends PojoConstructorAdapterSrc,
@@ -379,13 +273,25 @@ function pojoConstructorAdapt<
 >(
   src: SrcType,
   dst: DstType,
-  argumentsDecorator: (
+  argumentsDecorator?: (
     src: SrcType,
     dst: DstType,
     srcInstance: any,
     args: any[],
   ) => any[],
 ): (srcInstance: any, extra?: any) => any {
+  function invokeField(
+    target: any,
+    key: PropertyKey,
+    args: any[],
+    destination = dst,
+  ): any {
+    if (!argumentsDecorator) return target[key](...args);
+    const adaptedArgs = argumentsDecorator(src, destination, target, args);
+    // Nested this.field() calls use uncached reads in the source field's mode.
+    return Reflect.apply(target[key], adaptedArgs[1].proxy, adaptedArgs);
+  }
+
   switch (src) {
     case 'sync': {
       switch (dst) {
@@ -400,9 +306,7 @@ function pojoConstructorAdapt<
                 return function PojoConstructorAdapters_sync2SyncUnboxed_decoratorFn(
                   ...rest
                 ) {
-                  const res = (target as any)[key](
-                    ...argumentsDecorator(src, dst, srcInstance, rest),
-                  );
+                  const res = invokeField(target, key, rest);
                   if (!res || typeof res !== 'object' || !('value' in res)) {
                     return undefined;
                   }
@@ -417,14 +321,10 @@ function pojoConstructorAdapt<
             return decoratePojoConstructorMethods(
               srcInstance,
               (target, key) => {
-                return function PojoConstructorAdapters_sync2Async_decoratorFn(
+                return async function PojoConstructorAdapters_sync2Async_decoratorFn(
                   ...rest
                 ) {
-                  return Promise.resolve(
-                    (target as any)[key](
-                      ...argumentsDecorator(src, dst, srcInstance, rest),
-                    ),
-                  );
+                  return invokeField(target, key, rest);
                 };
               },
             );
@@ -435,16 +335,14 @@ function pojoConstructorAdapt<
             return decoratePojoConstructorMethods(
               srcInstance,
               (target, key) => {
-                return function PojoConstructorAdapters_sync2AsyncUnboxed_decoratorFn(
+                return async function PojoConstructorAdapters_sync2AsyncUnboxed_decoratorFn(
                   ...rest
                 ) {
-                  const res = (target as any)[key](
-                    ...argumentsDecorator(src, dst, srcInstance, rest),
-                  );
+                  const res = invokeField(target, key, rest);
                   if (!res || typeof res !== 'object' || !('value' in res)) {
-                    return Promise.resolve(undefined);
+                    return undefined;
                   }
-                  return Promise.resolve(res.value);
+                  return res.value;
                 };
               },
             );
@@ -459,13 +357,11 @@ function pojoConstructorAdapt<
                   ...rest
                 ) {
                   function sync() {
-                    return (target as any)[key](
-                      ...argumentsDecorator(src, dst, srcInstance, rest),
-                    );
+                    return invokeField(target, key, rest);
                   }
 
-                  function async() {
-                    return Promise.resolve(sync());
+                  async function async() {
+                    return sync();
                   }
 
                   return { sync, async };
@@ -483,17 +379,15 @@ function pojoConstructorAdapt<
                   ...rest
                 ) {
                   function sync() {
-                    const res = (target as any)[key](
-                      ...argumentsDecorator(src, dst, srcInstance, rest),
-                    );
+                    const res = invokeField(target, key, rest);
                     if (!res || typeof res !== 'object' || !('value' in res)) {
                       return undefined;
                     }
                     return res.value;
                   }
 
-                  function async() {
-                    return Promise.resolve(sync());
+                  async function async() {
+                    return sync();
                   }
 
                   return { sync, async };
@@ -520,14 +414,7 @@ function pojoConstructorAdapt<
             return function PojoConstructorAdapters_syncUnboxed2Sync_decoratorFn(
               ...rest
             ) {
-              const value = (target as any)[key](
-                ...argumentsDecorator(
-                  src,
-                  'sync' as DstType,
-                  srcInstance,
-                  rest,
-                ),
-              );
+              const value = invokeField(target, key, rest, 'sync' as DstType);
               if (value === undefined) {
                 return {};
               }
@@ -557,9 +444,7 @@ function pojoConstructorAdapt<
                 return async function PojoConstructorAdapters_async2AsyncUnboxed_decoratorFn(
                   ...rest
                 ) {
-                  const res = await (target as any)[key](
-                    ...argumentsDecorator(src, dst, srcInstance, rest),
-                  );
+                  const res = await invokeField(target, key, rest);
                   if (!res || typeof res !== 'object' || !('value' in res)) {
                     return undefined;
                   }
@@ -577,12 +462,8 @@ function pojoConstructorAdapt<
                 return function PojoConstructorAdapters_async2SyncAndAsync_decoratorFn(
                   ...rest
                 ) {
-                  function async() {
-                    return Promise.resolve(
-                      (target as any)[key](
-                        ...argumentsDecorator(src, dst, srcInstance, rest),
-                      ),
-                    );
+                  async function async() {
+                    return invokeField(target, key, rest);
                   }
 
                   return { async };
@@ -600,13 +481,11 @@ function pojoConstructorAdapt<
                   ...rest
                 ) {
                   async function async() {
-                    const res = await (target as any)[key](
-                      ...argumentsDecorator(src, dst, srcInstance, rest),
-                    );
+                    const res = await invokeField(target, key, rest);
                     if (!res || typeof res !== 'object' || !('value' in res)) {
-                      return Promise.resolve(undefined);
+                      return undefined;
                     }
-                    return Promise.resolve(res.value);
+                    return res.value;
                   }
 
                   return { async };
@@ -633,13 +512,11 @@ function pojoConstructorAdapt<
             return async function PojoConstructorAdapters_asyncUnboxed2Async_decoratorFn(
               ...rest
             ) {
-              const value = await (target as any)[key](
-                ...argumentsDecorator(
-                  src,
-                  'async' as DstType,
-                  srcInstance,
-                  rest,
-                ),
+              const value = await invokeField(
+                target,
+                key,
+                rest,
+                'async' as DstType,
               );
               if (value === undefined) {
                 return {};
@@ -661,9 +538,7 @@ function pojoConstructorAdapt<
                 return function PojoConstructorAdapters_syncAndAsync2Sync_decoratorFn(
                   ...rest
                 ) {
-                  return (target as any)
-                    [key](...argumentsDecorator(src, dst, srcInstance, rest))
-                    .sync();
+                  return invokeField(target, key, rest).sync();
                 };
               },
             );
@@ -677,11 +552,7 @@ function pojoConstructorAdapt<
                 return function PojoConstructorAdapters_syncAndAsync2SyncUnboxed_decoratorFn(
                   ...rest
                 ) {
-                  // console.log('vvval',(target as any)
-                  //   [key](...argumentsDecorator(src, dst, srcInstance, rest)));
-                  const res = (target as any)
-                    [key](...argumentsDecorator(src, dst, srcInstance, rest))
-                    .sync();
+                  const res = invokeField(target, key, rest).sync();
                   if (!res || typeof res !== 'object' || !('value' in res)) {
                     return undefined;
                   }
@@ -696,12 +567,10 @@ function pojoConstructorAdapt<
             return decoratePojoConstructorMethods(
               srcInstance,
               (target, key) => {
-                return function PojoConstructorAdapters_syncAndAsync2Async_decoratorFn(
+                return async function PojoConstructorAdapters_syncAndAsync2Async_decoratorFn(
                   ...rest
                 ) {
-                  const res = (target as any)[key](
-                    ...argumentsDecorator(src, dst, srcInstance, rest),
-                  );
+                  const res = invokeField(target, key, rest);
                   if ('async' in res) {
                     return res.async();
                   } else if ('sync' in res) {
@@ -722,9 +591,7 @@ function pojoConstructorAdapt<
                 return async function PojoConstructorAdapters_syncAndAsync2AsyncUnboxed_decoratorFn(
                   ...rest
                 ) {
-                  const res = (target as any)[key](
-                    ...argumentsDecorator(src, dst, srcInstance, rest),
-                  );
+                  const res = invokeField(target, key, rest);
                   let res2;
                   if ('async' in res) {
                     res2 = await res.async();
@@ -756,47 +623,11 @@ function pojoConstructorAdapt<
                 return function PojoConstructorAdapters_syncAndAsync2SyncAndAsyncUnboxed_decoratorFn(
                   ...rest
                 ) {
-                  const res = (target as any)[key](
-                    ...argumentsDecorator(src, dst, srcInstance, rest),
-                  );
-                  let res2;
-                  if ('async' in res) {
-                    const async = async function async() {
-                      res2 = await res.async();
-                      if (
-                        !res2 ||
-                        typeof res2 !== 'object' ||
-                        !('value' in res2)
-                      ) {
-                        return undefined;
-                      }
-                      return res2.value;
-                    };
-
-                    return { async };
-                  } else if ('sync' in res) {
-                    res2 = res.sync();
-
-                    const sync = function sync() {
-                      res2 = res.sync();
-                      if (
-                        !res2 ||
-                        typeof res2 !== 'object' ||
-                        !('value' in res2)
-                      ) {
-                        return undefined;
-                      }
-                      return res2.value;
-                    };
-
-                    const async = function async() {
-                      return Promise.resolve(sync());
-                    };
-
-                    return { sync, async };
-                  } else {
-                    throw new Error('Could not get not sync nor async');
-                  }
+                  const res = invokeField(target, key, rest);
+                  return mapCombined<
+                    PojoConstructorPropMethodResult<unknown>,
+                    unknown
+                  >(res, (field) => field?.value);
                 };
               },
             );
@@ -820,36 +651,15 @@ function pojoConstructorAdapt<
             return function PojoConstructorAdapters_syncAndAsyncUnboxed2SyncAndAsync_decoratorFn(
               ...rest
             ) {
-              const res = (target as any)[key](
-                ...argumentsDecorator(src, dst, srcInstance, rest),
+              const res = invokeField(
+                target,
+                key,
+                rest,
+                'sync-and-async' as DstType,
               );
-              if ('async' in res) {
-                const async = async function async() {
-                  const value = await res.async();
-                  if (value === undefined) {
-                    return {};
-                  }
-                  return { value };
-                };
-
-                return { async };
-              } else if ('sync' in res) {
-                const sync = function sync() {
-                  const value = res.sync();
-                  if (value === undefined) {
-                    return {};
-                  }
-                  return { value };
-                };
-
-                const async = function async() {
-                  return Promise.resolve(sync());
-                };
-
-                return { sync, async };
-              } else {
-                throw new Error('Could not get not sync nor async');
-              }
+              return mapCombined(res, (value) =>
+                value === undefined ? {} : { value },
+              );
             };
           },
         );
@@ -857,101 +667,9 @@ function pojoConstructorAdapt<
       };
     }
     case 'plain': {
-      switch (dst) {
-        case 'sync': {
-          return (srcInstance: any, extra: any) => {
-            return decoratePlainObject(srcInstance, (target, key) => {
-              return function PojoConstructorAdapters_plainObject2Sync_decoratorFn() {
-                const r = { value: target[key] };
-                if (
-                  extra &&
-                  typeof extra === 'object' &&
-                  'metadata' in extra &&
-                  extra.metadata &&
-                  typeof extra.metadata === 'object' &&
-                  key in extra.metadata
-                ) {
-                  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-                  // @ts-ignore
-                  r.metadata = extra.metadata[key];
-                }
-                return r;
-              };
-            });
-          };
-        }
-        case 'sync-unboxed': {
-          return (srcInstance: any) => {
-            const syncSrc = pojoConstructorAdapt(
-              'plain',
-              'sync',
-              (_, __, ___, args) => args,
-            )(srcInstance);
-            return pojoConstructorAdapt(
-              'sync',
-              'sync-unboxed',
-              (_, __, ___, args) => args,
-            )(syncSrc);
-          };
-        }
-        case 'async': {
-          return (srcInstance: any) => {
-            return decoratePlainObject(srcInstance, (target, key) => {
-              return function PojoConstructorAdapters_plainObject2Async_decoratorFn() {
-                return Promise.resolve({ value: target[key] });
-              };
-            });
-          };
-        }
-        case 'async-unboxed': {
-          return (srcInstance: any) => {
-            const syncSrc = pojoConstructorAdapt(
-              'plain',
-              'sync',
-              (_, __, ___, args) => args,
-            )(srcInstance);
-            return pojoConstructorAdapt(
-              'sync',
-              'async-unboxed',
-              (_, __, ___, args) => args,
-            )(syncSrc);
-          };
-        }
-        case 'sync-and-async': {
-          return (srcInstance: any) => {
-            return decoratePlainObject(srcInstance, (target, key) => {
-              return function PojoConstructorAdapters_plainObject2SyncAndAsync_decoratorFn() {
-                function sync() {
-                  return { value: target[key] };
-                }
-
-                function async() {
-                  return Promise.resolve(sync());
-                }
-
-                return { sync, async };
-              };
-            });
-          };
-        }
-        case 'sync-and-async-unboxed': {
-          return (srcInstance: any) => {
-            const syncSrc = pojoConstructorAdapt(
-              'plain',
-              'sync',
-              (_, __, ___, args) => args,
-            )(srcInstance);
-            return pojoConstructorAdapt(
-              'sync',
-              'sync-and-async-unboxed',
-              (_, __, ___, args) => args,
-            )(syncSrc);
-          };
-        }
-        default: {
-          throw new Error(`Unknown dst - ${dst}`);
-        }
-      }
+      const fromSync = pojoConstructorAdapt('sync', dst);
+      return (value: object, extra?: PlainExtras<object, unknown>) =>
+        fromSync(plainProperties(value, extra));
     }
     default: {
       throw new Error(`Unknown src - ${src}`);
@@ -963,41 +681,96 @@ function pojoConstructorPropsAdaptProcessArgs<
   SrcType extends PojoConstructorAdapterSrc,
   DstType extends PojoConstructorAdapterDst,
 >(src: SrcType, dst: DstType, srcInstance: any, args: any[]) {
+  if (src === 'plain') return args;
   const [input, helpersHost] = args;
-  const HelpersHostCtor =
-    src === 'sync'
-      ? PojoConstructorSyncHelpersHost
-      : src === 'sync-unboxed'
-      ? PojoConstructorSyncUnboxedHelpersHost
-      : src === 'async'
-      ? PojoConstructorAsyncHelpersHost
-      : src === 'async-unboxed'
-      ? PojoConstructorAsyncUnboxedHelpersHost
-      : PojoConstructorSyncAndAsyncHelpersHost;
-  // const helpersHost = Object.create(null);
+  const adaptProxy = pojoConstructorAdapt(dst, src);
+  const cache = adaptProxy(helpersHost.cache);
+  const proxy = adaptProxy(helpersHost.proxy);
+  const key = helpersHost.key;
+  const name = helpersHost.constructorName;
+  switch (src) {
+    case 'sync':
+      return [
+        input,
+        new PojoConstructorSyncHelpersHost<any, any>(
+          srcInstance,
+          key,
+          name,
+          cache,
+          proxy,
+        ),
+      ];
+    case 'sync-unboxed':
+      return [
+        input,
+        new PojoConstructorSyncUnboxedHelpersHost<any, any>(
+          srcInstance,
+          key,
+          name,
+          cache,
+          proxy,
+        ),
+      ];
+    case 'async':
+      return [
+        input,
+        new PojoConstructorAsyncHelpersHost<any, any>(
+          srcInstance,
+          key,
+          name,
+          cache,
+          proxy,
+        ),
+      ];
+    case 'async-unboxed':
+      return [
+        input,
+        new PojoConstructorAsyncUnboxedHelpersHost<any, any>(
+          srcInstance,
+          key,
+          name,
+          cache,
+          proxy,
+        ),
+      ];
+    case 'sync-and-async-unboxed':
+      return [
+        input,
+        new PojoConstructorSyncAndAsyncUnboxedHelpersHost<any, any>(
+          srcInstance,
+          key,
+          cache,
+          proxy,
+        ),
+      ];
+    default:
+      return [
+        input,
+        new PojoConstructorSyncAndAsyncHelpersHost<any, any>(
+          srcInstance,
+          key,
+          name,
+          cache,
+          proxy,
+        ),
+      ];
+  }
+}
 
-  return [
-    input,
-    new HelpersHostCtor(
-      srcInstance,
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-ignore
-      (helpersHost as any).key,
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-ignore
-      (helpersHost as any).constructorName,
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-ignore
-      PojoConstructorAdapters.proxy({ src: dst, dst: src })(
-        (helpersHost as any).cache,
-      ),
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-ignore
-      PojoConstructorAdapters.proxy({ src: dst, dst: src })(
-        (helpersHost as any).proxy,
-      ),
-    ),
-  ];
+// A promise-returning facade over a sync field still has a synchronous
+// implementation. Retain it per method so separately composed fields can
+// synchronously read each other through the combined constructor's cache.
+type CombinedField = (
+  ...args: any[]
+) => PojoSyncOrAsyncResult<PojoConstructorPropMethodResult<unknown>>;
+const syncImplementations = new WeakMap<Function, CombinedField>();
+
+function withoutFieldMetadata(field: CombinedField): CombinedField {
+  return function (this: unknown, ...args) {
+    return mapCombined(field.apply(this, args), (result) =>
+      result.value === undefined ? {} : { value: result.value },
+    );
+  };
 }
 
 export class PojoConstructorAdapters {
@@ -1008,11 +781,10 @@ export class PojoConstructorAdapters {
     src: SrcType;
     dst: DstType;
   }): ProxyAdapterFunction<SrcType, DstType> {
-    return pojoConstructorAdapt(
-      cfg.src,
-      cfg.dst,
-      (_, __, ___, args) => args,
-    ) as ProxyAdapterFunction<SrcType, DstType>;
+    return pojoConstructorAdapt(cfg.src, cfg.dst) as ProxyAdapterFunction<
+      SrcType,
+      DstType
+    >;
   }
 
   static props<
@@ -1024,28 +796,71 @@ export class PojoConstructorAdapters {
   }): PropsAdapterFunction<SrcType, DstType> {
     if (
       (cfg.src === 'sync' || cfg.src === 'sync-unboxed') &&
-      (cfg.dst === 'async' || cfg.src === 'async-unboxed')
+      (cfg.dst === 'async' || cfg.dst === 'async-unboxed')
     ) {
       const syncAndAsyncPropsAdapter = pojoConstructorAdapt(
         cfg.src,
         'sync-and-async',
         pojoConstructorPropsAdaptProcessArgs,
       );
-      return ((srcInstance: any) =>
-        pojoConstructorAdapt(
-          'sync-and-async',
-          cfg.dst,
-          pojoConstructorPropsAdaptProcessArgs,
-        )(syncAndAsyncPropsAdapter(srcInstance))) as PropsAdapterFunction<
-        SrcType,
-        DstType
-      >;
+      const fromCombined = pojoConstructorAdapt(
+        'sync-and-async',
+        cfg.dst,
+        pojoConstructorPropsAdaptProcessArgs,
+      );
+      return ((source: object) => {
+        const combined = syncAndAsyncPropsAdapter(source);
+        const adapted = fromCombined(combined);
+        return decoratePojoConstructorMethods(adapted, (_, key) => {
+          const method = adapted[key];
+          const syncField = combined[key];
+          syncImplementations.set(
+            method,
+            cfg.dst === 'async-unboxed'
+              ? withoutFieldMetadata(syncField)
+              : syncField,
+          );
+          return method;
+        });
+      }) as PropsAdapterFunction<SrcType, DstType>;
     }
-    return pojoConstructorAdapt(
+    const adapt = pojoConstructorAdapt(
       cfg.src,
       cfg.dst,
       pojoConstructorPropsAdaptProcessArgs,
-    ) as PropsAdapterFunction<SrcType, DstType>;
+    );
+    if (
+      (cfg.src === 'async' || cfg.src === 'async-unboxed') &&
+      (cfg.src as string) !== cfg.dst
+    ) {
+      return ((source: any) => {
+        const adapted = adapt(source);
+        return decoratePojoConstructorMethods(adapted, (_, key) => {
+          const original = syncImplementations.get(source[key]);
+          if (original && cfg.dst === 'sync-and-async') {
+            syncBackedFields.add(original);
+            return original;
+          }
+          if (original && cfg.dst === 'sync-and-async-unboxed') {
+            return pojoConstructorAdapt(
+              'sync-and-async',
+              cfg.dst,
+              pojoConstructorPropsAdaptProcessArgs,
+            )({ [key]: original })[key];
+          }
+          const method = adapted[key];
+          if (original)
+            syncImplementations.set(
+              method,
+              cfg.dst === 'async-unboxed'
+                ? withoutFieldMetadata(original)
+                : original,
+            );
+          return method;
+        });
+      }) as PropsAdapterFunction<SrcType, DstType>;
+    }
+    return adapt as PropsAdapterFunction<SrcType, DstType>;
   }
 
   static pojoConstructor<
@@ -1055,74 +870,39 @@ export class PojoConstructorAdapters {
     src: SrcType;
     dst: DstType;
   }): PojoConstructorAdapterFunction<SrcType, DstType> {
-    if ((cfg.src as string) === (cfg.dst as string)) {
-      return ((srcInstance: any) =>
-        srcInstance) as PojoConstructorAdapterFunction<SrcType, DstType>;
+    if ((cfg.src as string) === cfg.dst) {
+      return ((source: unknown) => source) as PojoConstructorAdapterFunction<
+        SrcType,
+        DstType
+      >;
     }
-    if (cfg.src === 'async' && cfg.dst === 'sync') {
+    if (
+      (cfg.src === 'async' || cfg.src === 'async-unboxed') &&
+      (cfg.dst === 'sync' || cfg.dst === 'sync-unboxed')
+    ) {
       throw new Error('Cannot adapt async to sync');
     }
-    if (cfg.src === 'plain') {
-      const adapt = PojoConstructorAdapters.props<SrcType, DstType>({
-        src: cfg.src,
-        dst: cfg.dst,
-      });
-      return ((srcInstance: any, extra?: any) => {
-        // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-        // @ts-ignore
-        const adaptedProps = adapt(srcInstance, extra);
-        switch (cfg.dst) {
-          case 'async': {
-            // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-            // @ts-ignore
-            return new PojoConstructorAsync(adaptedProps);
-          }
-          case 'sync': {
-            // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-            // @ts-ignore
-            return new PojoConstructorSync(adaptedProps);
-          }
-          case 'sync-and-async': {
-            // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-            // @ts-ignore
-            return new PojoConstructorSyncAndAsync(adaptedProps);
-          }
-          default: {
-            throw new Error(`Unknown ${cfg.dst}`);
-          }
-        }
-      }) as PojoConstructorAdapterFunction<SrcType, DstType>;
-    }
-    const adapt = PojoConstructorAdapters.props<SrcType, DstType>({
-      src: cfg.src,
-      dst: cfg.dst,
-    });
-    return ((srcInstance: any, extra: any) => {
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-ignore
-      const adaptedProps = adapt(srcInstance.props, extra);
-      const options = srcInstance.options;
-      switch (cfg.dst) {
-        case 'async': {
-          // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-          // @ts-ignore
-          return new PojoConstructorAsync(adaptedProps, options);
-        }
-        case 'sync': {
-          // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-          // @ts-ignore
-          return new PojoConstructorSync(adaptedProps, options);
-        }
-        case 'sync-and-async': {
-          // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-          // @ts-ignore
-          return new PojoConstructorSyncAndAsync(adaptedProps, options);
-        }
-        default: {
-          throw new Error(`Unknown ${cfg.dst}`);
-        }
-      }
-    }) as PojoConstructorAdapterFunction<SrcType, DstType>;
+    const adapt = PojoConstructorAdapters.props(cfg) as (
+      source: object,
+      extra?: object,
+    ) => any;
+    const constructors = {
+      sync: PojoConstructorSync,
+      async: PojoConstructorAsync,
+      'sync-and-async': PojoConstructorSyncAndAsync,
+      'sync-unboxed': RawSync,
+      'async-unboxed': RawAsync,
+      'sync-and-async-unboxed': RawCombined,
+    };
+    const Constructor: new (props: any, options?: any) => object =
+      constructors[cfg.dst];
+    return ((source: any, extra?: object) =>
+      cfg.src === 'plain'
+        ? new Constructor(adapt(source, extra))
+        : new Constructor(
+            adapt(source.props),
+            source.options,
+          )) as PojoConstructorAdapterFunction<SrcType, DstType>;
   }
 
   static prop<
@@ -1132,11 +912,19 @@ export class PojoConstructorAdapters {
     src: SrcType;
     dst: DstType;
   }): PropAdapterFunction<SrcType, DstType> {
-    return function (key: string, srcFn: any) {
-      const adaptedPropsObject = PojoConstructorAdapters.props(cfg)({
-        [key]: srcFn,
-      });
-      return adaptedPropsObject[key];
+    return function (key: string, srcFn: any, extra?: object) {
+      if (cfg.src === 'plain') {
+        const fromSync = pojoConstructorAdapt(
+          'sync',
+          cfg.dst,
+          (_, __, ___, args) => args,
+        );
+        return fromSync({ [key]: () => ({ value: srcFn, ...extra }) })[key];
+      }
+      const adapter = PojoConstructorAdapters.props(cfg) as (
+        source: object,
+      ) => any;
+      return adapter({ [key]: srcFn })[key];
     } as PropAdapterFunction<SrcType, DstType>;
   }
 }

@@ -1,10 +1,10 @@
-import { PojoConstructorSyncAndAsync } from '../src';
+import { PojoConstructorSyncAndAsyncBoxed } from '../src';
 
 type Cfg = {
   a: number;
 };
 
-PojoConstructorSyncAndAsync.create<Cfg>(null, {
+PojoConstructorSyncAndAsyncBoxed.create<Cfg>(null, {
   a() {
     return {
       sync: () => {

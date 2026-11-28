@@ -4,16 +4,19 @@ import type { PojoConstructorAsyncUnboxedHelpersHost } from './PojoConstructorAs
 
 export type PojoConstructorAsyncProxy<
   Pojo extends object,
-  CtorInput = unknown,
+  CtorInput = undefined,
+  M = unknown,
 > = {
   [K in keyof Pojo]: K extends string
-    ? (input?: CtorInput) => Promise<PojoConstructorPropMethodResult<Pojo[K]>>
+    ? (
+        input?: CtorInput,
+      ) => Promise<PojoConstructorPropMethodResult<Pojo[K], M>>
     : never;
 };
 
 export type PojoConstructorAsyncUnboxedProxy<
   Pojo extends object,
-  CtorInput = unknown,
+  CtorInput = undefined,
 > = {
   [K in keyof Pojo]: K extends string
     ? (input?: CtorInput) => Promise<Pojo[K]>
@@ -23,25 +26,30 @@ export type PojoConstructorAsyncUnboxedProxy<
 export type PojoConstructorAsyncPropFn<
   Pojo extends object,
   V,
-  CtorInput = unknown,
+  CtorInput = undefined,
+  M = unknown,
 > = (
   input: CtorInput,
-  helpers: PojoConstructorAsyncHelpersHost<Pojo, CtorInput>,
-) => Promise<PojoConstructorPropMethodResult<V>>;
+  helpers: PojoConstructorAsyncHelpersHost<Pojo, CtorInput, M>,
+) => Promise<PojoConstructorPropMethodResult<V, M>>;
 
 export type PojoConstructorAsyncProps<
   Pojo extends object,
-  CtorInput = unknown,
+  CtorInput = undefined,
+  M = unknown,
 > = {
   [K in keyof Pojo]: K extends string
-    ? PojoConstructorAsyncPropFn<Pojo, Pojo[K], CtorInput>
+    ? PojoConstructorAsyncPropFn<Pojo, Pojo[K], CtorInput, M>
     : unknown;
-};
+} & ThisType<
+  PojoConstructorAsyncProps<Pojo, CtorInput, M> &
+    PojoConstructorAsyncProxy<Pojo, CtorInput, M>
+>;
 
 export type PojoConstructorAsyncUnboxedPropFn<
   Pojo extends object,
   V,
-  CtorInput = unknown,
+  CtorInput = undefined,
 > = (
   input: CtorInput,
   helpers: PojoConstructorAsyncUnboxedHelpersHost<Pojo, CtorInput>,
@@ -49,9 +57,12 @@ export type PojoConstructorAsyncUnboxedPropFn<
 
 export type PojoConstructorAsyncUnboxedProps<
   Pojo extends object,
-  CtorInput = unknown,
+  CtorInput = undefined,
 > = {
   [K in keyof Pojo]: K extends string
     ? PojoConstructorAsyncUnboxedPropFn<Pojo, Pojo[K], CtorInput>
     : unknown;
-};
+} & ThisType<
+  PojoConstructorAsyncUnboxedProps<Pojo, CtorInput> &
+    PojoConstructorAsyncUnboxedProxy<Pojo, CtorInput>
+>;

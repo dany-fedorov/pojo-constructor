@@ -1,4 +1,4 @@
-import { PojoConstructorSync } from '../src';
+import { PojoConstructorSyncBoxed } from '../src';
 
 /**
  * Use TypeScript to make configuration type safe.
@@ -14,7 +14,7 @@ type Env = 'dev' | 'staging' | 'production';
 /**
  * Define configuration properties in methods.
  */
-const appCfgCtor = new PojoConstructorSync<AppCfg, Env>({
+const appCfgCtor = new PojoConstructorSyncBoxed<AppCfg, Env>({
   appName(env: Env) {
     return { value: `awesome-app-in-${env}` };
   },

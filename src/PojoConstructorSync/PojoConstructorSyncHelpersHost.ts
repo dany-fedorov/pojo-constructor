@@ -7,20 +7,21 @@ import type {
 
 export class PojoConstructorSyncHelpersHost<
   Pojo extends object,
-  CtorInput = unknown,
+  CtorInput = undefined,
+  M = unknown,
 > {
   constructor(
-    public readonly target: PojoConstructorSyncProps<Pojo, CtorInput>,
+    public readonly target: PojoConstructorSyncProps<Pojo, CtorInput, M>,
     public readonly key: Extract<keyof Pojo, string>,
     public readonly constructorName: string,
-    public readonly cache: PojoConstructorSyncProxy<Pojo, CtorInput>,
-    public readonly proxy: PojoConstructorSyncProxy<Pojo, CtorInput>,
+    public readonly cache: PojoConstructorSyncProxy<Pojo, CtorInput, M>,
+    public readonly proxy: PojoConstructorSyncProxy<Pojo, CtorInput, M>,
   ) {}
 }
 
 export class PojoConstructorSyncUnboxedHelpersHost<
   Pojo extends object,
-  CtorInput = unknown,
+  CtorInput = undefined,
 > {
   constructor(
     public readonly target: PojoConstructorSyncUnboxedProps<Pojo, CtorInput>,

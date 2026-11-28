@@ -1,4 +1,4 @@
-import { PojoConstructorAsync } from '../src';
+import { PojoConstructorAsyncBoxed } from '../src';
 import axios from 'axios';
 
 type AppCfg = {
@@ -9,7 +9,7 @@ type AppCfg = {
 
 let remoteCalls = 0;
 
-const appCfgCtor = new PojoConstructorAsync<AppCfg>({
+const appCfgCtor = new PojoConstructorAsyncBoxed<AppCfg>({
   /**
    * Emulates fetching config from database or a CMS.
    */

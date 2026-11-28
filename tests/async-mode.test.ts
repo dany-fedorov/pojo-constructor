@@ -1,3 +1,4 @@
+import { PojoConstructorAsyncBoxed as PojoConstructorAsync } from '../src';
 import type { PojoConstructorAsyncProps } from '../src/PojoConstructorAsync/PojoConstructorAsyncProps';
 import {
   constructPojoAsync,
@@ -205,7 +206,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
         { cache: cachingProxy }: PojoConstructorAsyncHelpersHost<T, Input>,
       ) => cachingProxy.b(),
     };
-    const pojo = await constructPojoFromInstanceAsync(c);
+    const pojo = await constructPojoFromInstanceAsync(c, null);
     expect(pojo).toMatchInlineSnapshot(`
       PojoHost {
         "value": Object {
@@ -319,7 +320,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
       a: async () => ({ value: 'a-string' }),
       b: async () => ({ value: 123 }),
     };
-    const pojo = await constructPojoFromInstanceAsync(c, null, {
+    const pojo = await constructPojoFromInstanceAsync(c, undefined, {
       concurrency: 100,
     });
     expect(pojo).toMatchInlineSnapshot(`
@@ -363,7 +364,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
     }
 
     const c = new C();
-    const pojo = await constructPojoFromInstanceAsync(c, undefined as any, {
+    const pojo = await constructPojoFromInstanceAsync(c, undefined, {
       concurrency: 100,
     });
     expect(pojo).toMatchInlineSnapshot(`
@@ -628,7 +629,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
       },
       c: async () => ({ value: 'c-string' }),
     };
-    const pojo = await constructPojoFromInstanceAsync(c, null, {
+    const pojo = await constructPojoFromInstanceAsync(c, undefined, {
       keys: () => ['a'],
     });
     expect(pojo).toMatchInlineSnapshot(`
@@ -731,13 +732,13 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
     };
     expect.assertions(2);
     try {
-      await constructPojoFromInstanceAsync(c, null);
+      await constructPojoFromInstanceAsync(c, undefined);
     } catch (caught) {
       expect(caught).toMatchInlineSnapshot(`[Error: Error!]`);
     }
 
     const caughtArr: any[] = [];
-    await constructPojoFromInstanceAsync(c, null, {
+    await constructPojoFromInstanceAsync(c, undefined, {
       catch: (caught, options) => {
         caughtArr.push({ caught, options });
       },
@@ -792,7 +793,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
     };
     expect.assertions(2);
     try {
-      await constructPojoFromInstanceAsync(c, null, {
+      await constructPojoFromInstanceAsync(c, undefined, {
         concurrency: 10,
       });
     } catch (caught) {
@@ -800,7 +801,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
     }
 
     const caughtArr: any[] = [];
-    await constructPojoFromInstanceAsync(c, null, {
+    await constructPojoFromInstanceAsync(c, undefined, {
       concurrency: 10,
       catch: (caught, options) => {
         caughtArr.push({ caught, options });
@@ -1031,7 +1032,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
       },
     };
     const savedCaught: unknown[] = [];
-    const pojo = await constructPojoFromInstanceAsync(c, null, {
+    const pojo = await constructPojoFromInstanceAsync(c, undefined, {
       catch(caught, options) {
         savedCaught.push({ caught, options });
       },
@@ -1068,6 +1069,10 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
                 "key": "b",
                 "stage": "promise-resolution",
               },
+              Object {
+                "key": "a",
+                "stage": "promise-resolution",
+              },
             ],
           },
         },
@@ -1075,7 +1080,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
     `);
   });
 
-  test('throws in key-method - uses catch method - sync throw', async () => {
+  test('an async adapter reports a synchronous field throw as a rejected promise', async () => {
     const c: PojoConstructorAsyncProps<{ a: number; b: string; c: string }> = {
       a() {
         throw new Error('a-error');
@@ -1088,7 +1093,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
       },
     };
     const savedCaught: unknown[] = [];
-    const pojo = await constructPojoFromInstanceAsync(c, null, {
+    const pojo = await constructPojoFromInstanceAsync(c, undefined, {
       catch(caught, options) {
         savedCaught.push({ caught, options });
       },
@@ -1110,7 +1115,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
             "keysStack": Array [
               Object {
                 "key": "a",
-                "stage": "async-result-method",
+                "stage": "promise-resolution",
               },
             ],
           },
@@ -1123,6 +1128,10 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
             "keysStack": Array [
               Object {
                 "key": "b",
+                "stage": "promise-resolution",
+              },
+              Object {
+                "key": "a",
                 "stage": "promise-resolution",
               },
             ],
@@ -1145,7 +1154,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
       },
     };
     const savedCaught: unknown[] = [];
-    const pojo = await constructPojoFromInstanceAsync(c, null, {
+    const pojo = await constructPojoFromInstanceAsync(c, undefined, {
       concurrency: 100,
       catch(caught, options) {
         savedCaught.push({ caught, options });
@@ -1183,10 +1192,111 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
                 "key": "b",
                 "stage": "promise-resolution",
               },
+              Object {
+                "key": "a",
+                "stage": "promise-resolution",
+              },
             ],
           },
         },
       ]
     `);
   });
+});
+
+describe('async constructor field contracts', () => {
+  test('an independently added field shares the in-flight read for each build', async () => {
+    type Settings = { policy: number; budget: number; doubled: number };
+    type Tenant = { id: string };
+    const reads: string[] = [];
+    let finishFirstRead!: () => void;
+    const firstRead = new Promise<void>(resolve => { finishFirstRead = resolve; });
+    const original: Pick<
+      PojoConstructorAsyncProps<Settings, Tenant>,
+      'policy' | 'budget'
+    > = {
+      async policy(tenant) {
+        reads.push(tenant.id);
+        await firstRead;
+        return { value: reads.length };
+      },
+      async budget(_, { cache }) {
+        return cache.policy();
+      },
+    };
+    const ctor = new PojoConstructorAsync<Settings, Tenant>(
+      {
+        ...original,
+        async doubled(input, { cache }) {
+          const pending = cache.policy(input);
+          finishFirstRead();
+          return { value: 2 * (await pending).value };
+        },
+      },
+      { concurrency: 2, keys: () => ['budget', 'doubled'] },
+    );
+
+    const tenant = { id: 'north' };
+    expect((await ctor.pojo(tenant)).value).toStrictEqual({
+      budget: 1,
+      doubled: 2,
+    });
+    expect((await ctor.pojo(tenant)).value).toStrictEqual({
+      budget: 2,
+      doubled: 4,
+    });
+    expect(reads).toEqual(['north', 'north']);
+  });
+
+  test('a rejected dependency identifies each failed field and preserves the surviving output', async () => {
+    type Settings = {
+      policy: string;
+      budget: string;
+      tools: string;
+      available: boolean;
+    };
+    const ctor = new PojoConstructorAsync<Settings>(
+      {
+        async policy() {
+          throw new Error('policy unavailable');
+        },
+        async budget(_, { cache }) {
+          return cache.policy();
+        },
+        async tools(_, { cache }) {
+          return cache.policy();
+        },
+        async available() {
+          return { value: false };
+        },
+      },
+      { concurrency: 3, keys: () => ['budget', 'tools', 'available'] },
+    );
+
+    await expect(ctor.pojo()).rejects.toThrow('policy unavailable');
+    const paths: Record<string, string[]> = {};
+    const result = await ctor.pojo(undefined, {
+      catch(_, { key, keysStack }) {
+        paths[key] = keysStack.map((entry) => entry.key);
+      },
+    });
+    expect(result.value).toStrictEqual({ available: false });
+    expect(paths).toEqual({
+      budget: ['budget', 'policy'],
+      tools: ['tools', 'policy'],
+    });
+  });
+});
+
+test('the async class wrapper rejects a definition constructor failure', async () => {
+  const error = new Error('could not initialize settings');
+  class Definition {
+    constructor() {
+      throw error;
+    }
+    async port() {
+      return { value: 3000 };
+    }
+  }
+  await expect(constructPojoAsync<{ port: number }>(Definition)).rejects.toBe(error);
 });

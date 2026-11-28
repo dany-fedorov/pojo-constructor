@@ -1,3 +1,4 @@
+import type { PojoBuildArguments } from '../PojoConstructorSyncAndAsync/PojoBuildArguments';
 import type { PojoConstructorSyncProps } from './PojoConstructorSyncProps';
 import type { PojoConstructorSyncOptions } from './PojoConstructorSyncOptions';
 import { PojoConstructorSync } from './PojoConstructorSync';
@@ -8,35 +9,38 @@ import type { PojoHost } from '../PojoConstructorSyncAndAsync/PojoHost';
  */
 export function constructPojoFromInstanceSync<
   Pojo extends object,
-  CtorInput = unknown,
+  CtorInput = undefined,
+  M = unknown,
 >(
-  ctorProps: PojoConstructorSyncProps<Pojo, CtorInput>,
-  pojoConstructorInput?: CtorInput,
-  pojoConstructorOptions?: PojoConstructorSyncOptions<Pojo, CtorInput>,
-): PojoHost<Pojo> {
-  const ctor = new PojoConstructorSync<Pojo, CtorInput>(
-    ctorProps,
-    pojoConstructorOptions,
-  );
-  return ctor.pojo(pojoConstructorInput);
+  ctorProps: PojoConstructorSyncProps<Pojo, CtorInput, M>,
+  ...args: PojoBuildArguments<
+    CtorInput,
+    PojoConstructorSyncOptions<Pojo, CtorInput, M>
+  >
+): PojoHost<Pojo, M> {
+  const ctor = new PojoConstructorSync<Pojo, CtorInput, M>(ctorProps);
+  return ctor.pojo(...args);
 }
 
 /**
  * Wrapper for {@link constructPojoFromInstance}.<br>
  * Instantiates `CTorPropsSyncClass` passing `constructPojoInput` to constructor.
  */
-export function constructPojoSync<Pojo extends object, CtorInput = unknown>(
+export function constructPojoSync<
+  Pojo extends object,
+  CtorInput = undefined,
+  M = unknown,
+>(
   CTorPropsSyncClass: {
-    new (input?: CtorInput): PojoConstructorSyncProps<Pojo, CtorInput>;
+    new (input: CtorInput): PojoConstructorSyncProps<Pojo, CtorInput, M>;
   },
-  pojoConstructorInput?: CtorInput,
-  pojoConstructorOptions?: PojoConstructorSyncOptions<Pojo, CtorInput>,
-): PojoHost<Pojo> {
-  // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-  // @ts-ignore
-  return constructPojoFromInstanceSync(
-    new CTorPropsSyncClass(pojoConstructorInput),
-    pojoConstructorInput,
-    pojoConstructorOptions,
+  ...args: PojoBuildArguments<
+    CtorInput,
+    PojoConstructorSyncOptions<Pojo, CtorInput, M>
+  >
+): PojoHost<Pojo, M> {
+  return constructPojoFromInstanceSync<Pojo, CtorInput, M>(
+    new CTorPropsSyncClass(args[0] as CtorInput),
+    ...args,
   );
 }
