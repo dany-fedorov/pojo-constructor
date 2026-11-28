@@ -68,7 +68,7 @@ export type PojoDefinitions<
 > = [OpenKey<FieldKey<All>>] extends [never]
   ? {
       [Key in FieldKey<All>]-?: PojoDefinition<All, Key, Input, M>;
-    } & ThisType<DefinitionProxy<All, Input, M>>
+    }
   : never;
 
 export type PojoDefinitionOptions<Input = undefined> = Pick<

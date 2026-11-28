@@ -248,16 +248,23 @@ test('fromValBox translates value and metadata presence independently', () => {
 
 test('projected paths use the fields and metadata that are present on the result', () => {
   const projection = definePojo<
-    { constructor: number; __proto__?: string; label: string },
+    {
+      constructor: number;
+      toString?: string;
+      __proto__?: string;
+      label: string;
+    },
     undefined,
     string
   >({
     constructor: () => ({ sync: () => ({ value: 0 }) }),
+    toString: () => ({ sync: () => ({}) }),
     ['__proto__']: () => ({ sync: () => ({}) }),
     label: () => ({ sync: () => ({ value: 'present', metadata: 'policy' }) }),
-  }).select('constructor', '__proto__', 'label');
+  }).select('constructor', 'toString', '__proto__', 'label');
 
   const result = projection.sync();
   expect(result.get(['constructor'])).toStrictEqual({ value: 0 });
+  expect(() => result.get(['toString'])).toThrow(/No value/);
   expect(() => result.get(['__proto__'])).toThrow(/No value/);
 });

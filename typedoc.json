@@ -23,7 +23,6 @@
     "CompanionAdapters.ts:SasBoxModes",
     "definePojo.ts:BuildInput",
     "definePojo.ts:DefinitionHelpers",
-    "definePojo.ts:DefinitionProxy",
     "definePojo.ts:DefinitionResult",
     "definePojo.ts:FieldKey",
     "definePojo.ts:GuaranteedKeys",
