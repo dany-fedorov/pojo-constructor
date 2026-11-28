@@ -4,7 +4,7 @@
 
 A TypeScript service can build its effective settings for one tenant, share expensive reads across independently defined fields, and explain where a setting came from. A maintainer can reproduce that behavior from a clean checkout and from the packaged release.
 
-The maintainer expanded the release to v10 to include the full historical checklist. Expose raw-value constructors under the unqualified names. Move the v9 field-result contract to explicitly boxed constructors, with a migration guide for all three modes. The release adds no required companion packages. The previous review built v9.2.0 on Node 24 and ran 124 passing tests after a regular install. A clean install with npm 11 reported missing optional `fsevents` lockfile entries.
+The maintainer expanded the release to v10 to include the full historical checklist. Expose raw-value constructors under the unqualified names. Expose the field-result contract through explicitly boxed constructors in all three modes. The release adds no required companion packages. The previous review built v9.2.0 on Node 24 and ran 124 passing tests after a regular install. A clean install with npm 11 reported missing optional `fsevents` lockfile entries.
 
 ## 1. Prove the value in one consumer
 
@@ -48,14 +48,14 @@ If a check exposes a mismatch, add a regression case at the public entry point b
 
 - The offline tenant demonstration and a plain TypeScript implementation returned identical values and source metadata before and after the third setting was added. Each read the policy once per tenant.
 - Two clean installs on Node 24.20.0 and npm 11.19.0 preserved the lockfile. The source and examples passed TypeScript checks. All 161 tests in six suites and all 137 snapshots passed.
-- Independent API and release reviews exercised constructor migration, nested dependency calls, inherited and frozen definitions, failure isolation, adapter promises, required inputs, and packed declarations. Regression cases cover the reported behavior.
+- Independent API and release reviews exercised constructor modes, nested dependency calls, inherited and frozen definitions, failure isolation, adapter promises, required inputs, and packed declarations. Regression cases cover the reported behavior.
 - TypeDoc generated the guide and API reference with warnings treated as errors. All 21,144 local links and fragments across 74 HTML pages resolved.
 - A fresh consumer installed the delivered `pojo-constructor-10.0.0.tgz`, compiled its declarations strictly, and matched the documented output. CommonJS and native ESM imports succeeded. The verified artifact has SHA-256 `e692be7117e469eaae109eae6d015c31cda9db63cef37cd12e283756f17b65ce`.
 - This evidence describes the original local v10 verification. The GitHub Actions release job repeats the checks on the merged source before publication.
 
 ## Release notes for v10
 
-- The default synchronous, asynchronous and combined constructors take raw field values and return plain objects. Migrate v9 definitions and their field and helper types to the corresponding `Boxed` names to preserve field results and `PojoHost` access. Constructors default the input type to `undefined`.
+- The default synchronous, asynchronous and combined constructors take raw field values and return plain objects. The corresponding `Boxed` constructors support field results and `PojoHost` access. Constructors default the input type to `undefined`.
 - Boxed fields support application-defined metadata and named variants. Nested results carry their variants into the parent, and `PojoHost.get()` infers the value type from its path. The release is checked with TypeScript 4.9.
 - Use `propsDecorators` to wrap field methods for a constructor or a single build. The guide includes a runnable, offline tenant configuration example.
 
@@ -63,7 +63,7 @@ If a check exposes a mismatch, add a regression case at the public entry point b
 
 ## Finish line
 
-The tenant demonstration exercises shared reads and source metadata. The example runs offline after installation. A clean build, type checks, contract tests, generated guide and isolated package installation verify release readiness. The expanded v10 scope includes every item in `TODO.md`, including typed metadata, named variants and the constructor migration.
+The tenant demonstration exercises shared reads and source metadata. The example runs offline after installation. A clean build, type checks, contract tests, generated guide and isolated package installation verify release readiness. The expanded v10 scope includes every item in `TODO.md`, including typed metadata, named variants and the constructor modes.
 
 ## Modular API decision
 

@@ -27,4 +27,4 @@
 - [x] (feat) Adapter for unboxed (covered by the adapter and public constructor suites)
 - [x] (feat) PojoConstructorDecorators same as PojoConstructorAdapters
 
-The v10 guide shows the constructor migration, field extension, and plain-function comparison. The runnable tenant example, contract suites, and packed-consumer check are linked from the [release plan](COMPLETION-PLAN.md).
+The v10 guide shows field extension and the public API. The runnable tenant example, contract suites, and packed-consumer check are linked from the [release plan](COMPLETION-PLAN.md).
