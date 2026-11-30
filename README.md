@@ -71,9 +71,29 @@ For protected contracts, cap the event charge at **$90** before applying the **1
 
 The cap waived **$30.00** in gross charges. The customer pays **$29.16 less** because the discount and tax changed too.
 
-Each meter owns its charge calculation. The field rules for events, storage, and transfer all read the same contract and usage fields. Those reads are shared within a build. The math lives in ordinary TypeScript functions, including the tiered transfer calculation and the rounding for each metered charge. [Billing formulas and contracts](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/invoice-rules.ts)
+#### Map billing rules to fields
 
-Add the cap at `billedEventOverage`. This is the field that turns the raw charge into the amount that goes on the invoice.
+A field is a named step in the calculation. Some fields fetch inputs, some compute amounts, and some add up the results. When a rule uses another field’s value, it calls `ctx.read`. That call both supplies the input to the rule and records the dependency in the explanation.
+
+| POJO field | Billing rule or source | Reads |
+| --- | --- | --- |
+| `contract` and `usage` | Load the terms and metered usage for the account and period. Record the contract revision and ledger snapshot ID. | The host’s contract and usage readers |
+| `subscription` | Charge the fixed monthly price. | `contract` |
+| `rawEventOverage` | Multiply the 600 events above the allowance by $0.20. | `contract`, `usage` |
+| `storage` | Charge 40 GiB above the included monthly average at $0.50 per GiB. | `contract`, `usage` |
+| `transfer` | Apply the two rates to the first 100 and the remaining 20 billable GiB. | `contract`, `usage` |
+| `billedEventOverage` | Apply the contract’s cap to the $120 raw event charge. | `rawEventOverage`, `contract` |
+| `eventDiscount` | Take 10% off the $90 billed event charge. | `billedEventOverage`, `contract` |
+| `grossEventWaiver` | Subtract the billed event charge from the raw charge. | `rawEventOverage`, `billedEventOverage` |
+| `serviceCredit` | Deduct the approved $30 credit. | The host’s credit reader |
+| `subtotal` | Sum the subscription and billed usage, then apply the discount and credit. | The six charge, discount, and credit fields |
+| `tax` and `total` | Request tax on the subtotal, then add the two amounts. | `tax` reads `subtotal` and calls the tax reader. `total` reads `subtotal` and `tax`. |
+
+The prices and rounding live in ordinary TypeScript functions. POJO Constructor shares reads of the contract and ledger within a build, even when several rules use them. The projection exposes the invoice lines and waiver to callers. The raw charge and its sources stay available inside the calculation and appear in explanations when a selected field reads them. [Billing formulas and contracts](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/invoice-rules.ts)
+
+#### See the cap rule in code
+
+The DI Bag provider supplies handles for the raw charge and contract. The field rule reads them for the current invoice, calls the pricing function, and returns the amount and its evidence.
 
 ```ts
 billedEventOverage: (deps: ContractField & { rawEventOverage: InvoiceField<number> }) =>
@@ -89,7 +109,9 @@ billedEventOverage: (deps: ContractField & { rawEventOverage: InvoiceField<numbe
   }),
 ```
 
-The discount already depends on `billedEventOverage`. The subtotal reads that same billed amount and the discount, and tax reads the subtotal. Finance adds `grossEventWaiver` by subtracting billed overage from raw overage. A future meter would get its own field and join the subtotal and any views that need it. [Invoice field rules](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/invoice.di-bag-module.ts)
+In this build, the two reads give the cap rule a raw charge of `12000` cents and a contract cap of `9000` cents. The rule returns `9000` as its `value` and records both figures in `why`. The discount reads that billed value and returns `-900`. The waiver reads both the raw and billed amounts and returns `3000`. Those same reads appear in the explanation, so support can reconstruct which amount each rule used.
+
+Changing the cap changes the billed charge, and the existing discount, subtotal, and tax rules pick up the new value through their reads. To add another meter, define its charge field and include it in the subtotal and any views that need it. [Invoice field rules](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/invoice.di-bag-module.ts)
 
 ### 3. Give each caller the fields it needs
 

@@ -93,12 +93,82 @@
 </tbody>
 </table>
 <p>The cap waived <strong>$30.00</strong> in gross charges. The customer pays <strong>$29.16 less</strong> because the discount and tax changed too.</p>
-<p>Each meter owns its charge calculation. The field rules for events, storage, and transfer all read the same contract and usage fields. Those reads are shared within a build. The math lives in ordinary TypeScript functions, including the tiered transfer calculation and the rounding for each metered charge. <a href="https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/invoice-rules.ts">Billing formulas and contracts</a></p>
-<p>Add the cap at <code>billedEventOverage</code>. This is the field that turns the raw charge into the amount that goes on the invoice.</p>
+<h4 id="map-billing-rules-to-fields" class="tsd-anchor-link">Map billing rules to fields<a href="#map-billing-rules-to-fields" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h4>
+<p>A field is a named step in the calculation. Some fields fetch inputs, some compute amounts, and some add up the results. When a rule uses another field’s value, it calls <code>ctx.read</code>. That call both supplies the input to the rule and records the dependency in the explanation.</p>
+<table>
+<thead>
+<tr>
+<th>POJO field</th>
+<th>Billing rule or source</th>
+<th>Reads</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>contract</code> and <code>usage</code></td>
+<td>Load the terms and metered usage for the account and period. Record the contract revision and ledger snapshot ID.</td>
+<td>The host’s contract and usage readers</td>
+</tr>
+<tr>
+<td><code>subscription</code></td>
+<td>Charge the fixed monthly price.</td>
+<td><code>contract</code></td>
+</tr>
+<tr>
+<td><code>rawEventOverage</code></td>
+<td>Multiply the 600 events above the allowance by $0.20.</td>
+<td><code>contract</code>, <code>usage</code></td>
+</tr>
+<tr>
+<td><code>storage</code></td>
+<td>Charge 40 GiB above the included monthly average at $0.50 per GiB.</td>
+<td><code>contract</code>, <code>usage</code></td>
+</tr>
+<tr>
+<td><code>transfer</code></td>
+<td>Apply the two rates to the first 100 and the remaining 20 billable GiB.</td>
+<td><code>contract</code>, <code>usage</code></td>
+</tr>
+<tr>
+<td><code>billedEventOverage</code></td>
+<td>Apply the contract’s cap to the $120 raw event charge.</td>
+<td><code>rawEventOverage</code>, <code>contract</code></td>
+</tr>
+<tr>
+<td><code>eventDiscount</code></td>
+<td>Take 10% off the $90 billed event charge.</td>
+<td><code>billedEventOverage</code>, <code>contract</code></td>
+</tr>
+<tr>
+<td><code>grossEventWaiver</code></td>
+<td>Subtract the billed event charge from the raw charge.</td>
+<td><code>rawEventOverage</code>, <code>billedEventOverage</code></td>
+</tr>
+<tr>
+<td><code>serviceCredit</code></td>
+<td>Deduct the approved $30 credit.</td>
+<td>The host’s credit reader</td>
+</tr>
+<tr>
+<td><code>subtotal</code></td>
+<td>Sum the subscription and billed usage, then apply the discount and credit.</td>
+<td>The six charge, discount, and credit fields</td>
+</tr>
+<tr>
+<td><code>tax</code> and <code>total</code></td>
+<td>Request tax on the subtotal, then add the two amounts.</td>
+<td><code>tax</code> reads <code>subtotal</code> and calls the tax reader. <code>total</code> reads <code>subtotal</code> and <code>tax</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>The prices and rounding live in ordinary TypeScript functions. POJO Constructor shares reads of the contract and ledger within a build, even when several rules use them. The projection exposes the invoice lines and waiver to callers. The raw charge and its sources stay available inside the calculation and appear in explanations when a selected field reads them. <a href="https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/invoice-rules.ts">Billing formulas and contracts</a></p>
+<h4 id="see-the-cap-rule-in-code" class="tsd-anchor-link">See the cap rule in code<a href="#see-the-cap-rule-in-code" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h4>
+<p>The DI Bag provider supplies handles for the raw charge and contract. The field rule reads them for the current invoice, calls the pricing function, and returns the amount and its evidence.</p>
 <pre><code class="ts"><span class="hl-7">billedEventOverage</span><span class="hl-1">: (</span><span class="hl-2">deps</span><span class="hl-1">: </span><span class="hl-8">ContractField</span><span class="hl-1"> &amp; { </span><span class="hl-2">rawEventOverage</span><span class="hl-1">: </span><span class="hl-8">InvoiceField</span><span class="hl-1">&lt;</span><span class="hl-8">number</span><span class="hl-1">&gt; }) </span><span class="hl-4">=&gt;</span><br/><span class="hl-1">  </span><span class="hl-5">field</span><span class="hl-1">&lt;</span><span class="hl-8">InvoiceRequest</span><span class="hl-1">, </span><span class="hl-8">number</span><span class="hl-1">&gt;(</span><span class="hl-3">&#39;billedEventOverage&#39;</span><span class="hl-1">, </span><span class="hl-4">async</span><span class="hl-1"> </span><span class="hl-2">ctx</span><span class="hl-1"> </span><span class="hl-4">=&gt;</span><span class="hl-1"> {</span><br/><span class="hl-1">    </span><span class="hl-4">const</span><span class="hl-1"> [</span><span class="hl-6">rawCents</span><span class="hl-1">, </span><span class="hl-6">contract</span><span class="hl-1">] = </span><span class="hl-0">await</span><span class="hl-1"> </span><span class="hl-8">Promise</span><span class="hl-1">.</span><span class="hl-5">all</span><span class="hl-1">([</span><br/><span class="hl-1">      </span><span class="hl-2">ctx</span><span class="hl-1">.</span><span class="hl-5">read</span><span class="hl-1">(</span><span class="hl-2">deps</span><span class="hl-1">.</span><span class="hl-2">rawEventOverage</span><span class="hl-1">), </span><span class="hl-2">ctx</span><span class="hl-1">.</span><span class="hl-5">read</span><span class="hl-1">(</span><span class="hl-2">deps</span><span class="hl-1">.</span><span class="hl-2">contract</span><span class="hl-1">),</span><br/><span class="hl-1">    ]);</span><br/><span class="hl-1">    </span><span class="hl-4">const</span><span class="hl-1"> </span><span class="hl-6">capCents</span><span class="hl-1"> = </span><span class="hl-2">contract</span><span class="hl-1">.</span><span class="hl-2">eventCapCents</span><span class="hl-1">;</span><br/><span class="hl-1">    </span><span class="hl-0">return</span><span class="hl-1"> {</span><br/><span class="hl-1">      </span><span class="hl-2">value:</span><span class="hl-1"> </span><span class="hl-5">applyEventCap</span><span class="hl-1">(</span><span class="hl-2">rawCents</span><span class="hl-1">, </span><span class="hl-2">capCents</span><span class="hl-1">),</span><br/><span class="hl-1">      </span><span class="hl-2">why:</span><span class="hl-1"> { </span><span class="hl-2">rawCents</span><span class="hl-1">, </span><span class="hl-2">capCents:</span><span class="hl-1"> </span><span class="hl-2">capCents</span><span class="hl-1"> ?? </span><span class="hl-4">null</span><span class="hl-1">, </span><span class="hl-2">capApplied:</span><span class="hl-1"> </span><span class="hl-2">capCents</span><span class="hl-1"> !== </span><span class="hl-4">undefined</span><span class="hl-1"> &amp;&amp; </span><span class="hl-2">rawCents</span><span class="hl-1"> &gt; </span><span class="hl-2">capCents</span><span class="hl-1"> },</span><br/><span class="hl-1">    };</span><br/><span class="hl-1">  }),</span>
 </code><button type="button">Copy</button></pre>
 
-<p>The discount already depends on <code>billedEventOverage</code>. The subtotal reads that same billed amount and the discount, and tax reads the subtotal. Finance adds <code>grossEventWaiver</code> by subtracting billed overage from raw overage. A future meter would get its own field and join the subtotal and any views that need it. <a href="https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/invoice.di-bag-module.ts">Invoice field rules</a></p>
+<p>In this build, the two reads give the cap rule a raw charge of <code>12000</code> cents and a contract cap of <code>9000</code> cents. The rule returns <code>9000</code> as its <code>value</code> and records both figures in <code>why</code>. The discount reads that billed value and returns <code>-900</code>. The waiver reads both the raw and billed amounts and returns <code>3000</code>. Those same reads appear in the explanation, so support can reconstruct which amount each rule used.</p>
+<p>Changing the cap changes the billed charge, and the existing discount, subtotal, and tax rules pick up the new value through their reads. To add another meter, define its charge field and include it in the subtotal and any views that need it. <a href="https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/invoice.di-bag-module.ts">Invoice field rules</a></p>
 <h3 id="3-give-each-caller-the-fields-it-needs" class="tsd-anchor-link">3. Give each caller the fields it needs<a href="#3-give-each-caller-the-fields-it-needs" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <p>The DI Bag module exports the <code>invoice</code> projection. The container supplies contract, usage, credit, and tax readers. The invoice job can use live services, and a support tool can supply historical records to the same rules for a replay. <a href="https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/invoice.di-bag-container.ts">Application container</a></p>
 <pre><code class="ts"><span class="hl-4">const</span><span class="hl-1"> </span><span class="hl-6">invoice</span><span class="hl-1"> = </span><span class="hl-2">invoiceDiBagContainer</span><span class="hl-1">.</span><span class="hl-5">resolve</span><span class="hl-1">(</span><span class="hl-3">&#39;invoice&#39;</span><span class="hl-1">);</span><br/><br/><span class="hl-4">const</span><span class="hl-1"> </span><span class="hl-6">finance</span><span class="hl-1"> = </span><span class="hl-0">await</span><span class="hl-1"> </span><span class="hl-2">invoice</span><span class="hl-1">.</span><span class="hl-5">select</span><span class="hl-1">(</span><span class="hl-3">&#39;grossEventWaiver&#39;</span><span class="hl-1">).</span><span class="hl-5">build</span><span class="hl-1">({ </span><span class="hl-2">input:</span><span class="hl-1"> </span><span class="hl-2">invoiceRequest</span><span class="hl-1"> });</span><br/><span class="hl-9">// { grossEventWaiver: 3000 }</span><br/><br/><span class="hl-4">const</span><span class="hl-1"> </span><span class="hl-6">preview</span><span class="hl-1"> = </span><span class="hl-0">await</span><span class="hl-1"> </span><span class="hl-2">invoice</span><span class="hl-1">.</span><span class="hl-5">select</span><span class="hl-1">(</span><span class="hl-3">&#39;subtotal&#39;</span><span class="hl-1">, </span><span class="hl-3">&#39;tax&#39;</span><span class="hl-1">, </span><span class="hl-3">&#39;total&#39;</span><span class="hl-1">)</span><br/><span class="hl-1">  .</span><span class="hl-5">buildPartial</span><span class="hl-1">({ </span><span class="hl-2">input:</span><span class="hl-1"> </span><span class="hl-2">invoiceRequest</span><span class="hl-1"> });</span><br/><span class="hl-9">// If the tax quote fails, value is { subtotal: 108200 }.</span><br/><span class="hl-9">// failures identifies both tax and total.</span>
@@ -265,6 +335,10 @@
 <ul>
 <li><a href="#1-build-the-invoice-and-explain-the-discount"><span>1. <wbr/>Build the invoice and explain the discount</span></a></li>
 <li><a href="#2-follow-the-pricing-rules"><span>2. <wbr/>Follow the pricing rules</span></a></li>
+<li>
+<ul>
+<li><a href="#map-billing-rules-to-fields"><span>Map billing rules to fields</span></a></li>
+<li><a href="#see-the-cap-rule-in-code"><span>See the cap rule in code</span></a></li></ul></li>
 <li><a href="#3-give-each-caller-the-fields-it-needs"><span>3. <wbr/>Give each caller the fields it needs</span></a></li>
 <li><a href="#4-add-a-support-view-in-both-versions"><span>4. <wbr/>Add a support view in both versions</span></a></li></ul></li>
 <li><a href="#read-the-explanation"><span>Read the explanation</span></a></li>
