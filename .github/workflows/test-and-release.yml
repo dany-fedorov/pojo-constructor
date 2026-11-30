@@ -1,6 +1,11 @@
 name: Publish verified package
 on:
   workflow_dispatch:
+    inputs:
+      verify_auth:
+        description: 'Verify npm trusted publishing without uploading a version'
+        type: boolean
+        default: false
 
 concurrency:
   group: npm-publish
@@ -17,11 +22,25 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
-          node-version: '24.20.0'
+          node-version: '24.22.3'
           package-manager-cache: false
-      - uses: actions/download-artifact@v4
+      - run: npm --version
+      - uses: actions/download-artifact@v8
         with:
           name: verified-package
-      - run: npm publish ./pojo-constructor-*.tgz --access public --registry https://registry.npmjs.org/
+      - name: Verify npm trusted publisher
+        if: inputs.verify_auth
+        run: |
+          npm publish ./pojo-constructor-*.tgz --access public --registry https://registry.npmjs.org/ \
+            --dry-run --force --loglevel verbose > npm-auth.log 2>&1 || { cat npm-auth.log; exit 1; }
+          # npm can exit successfully in a dry run without registry credentials.
+          if ! grep -Fq 'oidc Successfully retrieved and set token' npm-auth.log; then
+            cat npm-auth.log
+            exit 1
+          fi
+          echo 'npm issued a token for this workflow'
+      - name: Publish to npm
+        if: "!inputs.verify_auth"
+        run: npm publish ./pojo-constructor-*.tgz --access public --registry https://registry.npmjs.org/

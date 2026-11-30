@@ -11,19 +11,24 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
       - run: npm run build
+      - run: node node_modules/typescript/bin/tsc --noEmit
       - run: npm run test-ci -- --runInBand
       - run: npm run test:package
         env:
           VERIFIED_PACKAGE_DIR: ${{ runner.temp }}/verified-package
+      - name: Verify minimum supported DI Bag version
+        run: npm run test:package
+        env:
+          DI_BAG_CONSUMER_VERSION: '0.5.2'
       - run: npx --no-install typedoc --treatWarningsAsErrors
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: github.event_name == 'workflow_dispatch'
         with:
           name: verified-package
