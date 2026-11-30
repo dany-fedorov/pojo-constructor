@@ -9,7 +9,11 @@ trap 'rm -rf "$output_dir"' EXIT
 tsc -p tsconfig.json --noEmit false --rootDir . --outDir "$output_dir"
 
 if [ "$mode" = "example" ]; then
-  node "$output_dir/examples/di-bag-settings.js"
+  case "${1:-settings}" in
+    settings) node "$output_dir/examples/di-bag-settings.js" ;;
+    invoice) node "$output_dir/examples/di-bag-invoice.js" ;;
+    *) echo 'Usage: npm run example -- [settings|invoice]' >&2; exit 2 ;;
+  esac
   exit
 fi
 

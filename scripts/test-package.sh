@@ -45,15 +45,15 @@ awk '/^```text$/ { printing = 1; next } printing && /^```$/ { exit } printing' \
 test -s quickstart.ts
 test -s expected.jsonl
 for example in di-bag-settings settings.di-bag-module settings-app.di-bag-container \
-  export-decision.di-bag-module export-app.di-bag-container; do
+  invoice.di-bag-module invoice.di-bag-container invoice-fixture invoice-rules invoice-plain di-bag-invoice; do
   sed "s|'../src/index.js'|'pojo-constructor'|" "$project_dir/examples/$example.ts" > "$example.ts"
 done
 cp "$project_dir/scripts/package-consumer-types.ts" .
 ./node_modules/.bin/tsc --strict --noEmit --target ES2022 --module Node16 --types node \
-  quickstart.ts di-bag-settings.ts
+  quickstart.ts di-bag-settings.ts di-bag-invoice.ts
 ./node_modules/.bin/tsc --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess \
   --skipLibCheck false --target ES2022 --module Node16 --types node \
-  quickstart.ts di-bag-settings.ts package-consumer-types.ts
+  quickstart.ts di-bag-settings.ts di-bag-invoice.ts package-consumer-types.ts
 # Consumers may use either CommonJS (above) or native ESM named imports.
 node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
