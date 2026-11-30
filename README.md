@@ -2,37 +2,15 @@
 
 **Why does this field have this value?** POJO Constructor builds plain objects and lets you trace each field back to the rules and sources that produced it.
 
-```sh
-npm install pojo-constructor di-bag
-```
+## An invoice that explains itself
 
-## Example of an invoice after a pricing change
+**“You capped my overage. Why did my discount get smaller?”** Support sees the discount fall from **$12 to $9** and needs to explain which charge the discount used. The invoice’s recorded calculation gives them the answer. The plan’s 10% discount applied to the **$90 billed charge**. The original **$120 charge** came from 600 extra events at $0.20, using contract revision C-17 and usage snapshot U-91.
 
-**“Why did my discount drop from $12 to $9 after you capped my overage?”** Support can see the two invoices, but to answer that question it needs the contract revision, the usage counted that month, and the order in which the billing rules ran. Finance has a separate question. How much did the cap waive before discounts and tax?
+The billing job needs every invoice line. Support wants just the billed overage, discount, and amount waived, with the evidence behind each. Both can use the same field rules. The caller chooses which fields to build and which ones to explain.
 
-The customer’s $1,000 subscription includes an allowance for each of three meters. Each meter counts and charges usage differently.
+### 1. Build the invoice and explain the discount
 
-| Meter | November usage and pricing | Charge before the cap |
-| --- | --- | ---: |
-| Processed events | 10,600 events. The first 10,000 are included, then $0.20 per event. | $120.00 |
-| Stored data | Daily storage samples average 140 GiB over the month. The first 100 GiB are included, then $0.50 per GiB. | $20.00 |
-| Outbound transfer | 170 GiB. The first 50 GiB are included, the next 100 cost $0.10 per GiB, and the last 20 cost $0.05 per GiB. | $11.00 |
-
-For protected contracts, cap the event charge at **$90** before applying the **10% event discount**. Then apply the $30 service credit and, for this fixture, tax the resulting subtotal at 8%. The cap changes only the event charge directly. The discount, subtotal, and tax all use that new amount.
-
-| Invoice line | Before cap | With cap |
-| --- | ---: | ---: |
-| Billed event overage | $120.00 | $90.00 |
-| Event discount | −$12.00 | −$9.00 |
-| Subtotal after discount and credit | $1,109.00 | $1,082.00 |
-| Tax | $88.72 | $86.56 |
-| **Total due** | **$1,197.72** | **$1,168.56** |
-
-The cap waived **$30.00** in gross charges. The customer pays **$29.16 less** because the discount and tax changed too.
-
-### 1. Build the invoice and read the evidence
-
-The billing job selects the lines it needs to issue an invoice. It can save the explanation with that invoice so support can answer from the original records even after the contract or usage ledger changes. Monetary outputs are in integer cents. The packed-package check runs this snippet with the linked files and the fixture readers. [Invoice fixture](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/invoice-fixture.ts)
+Install with `npm install pojo-constructor di-bag`. The example below builds the invoice, then prints the discount’s evidence and the fields it read. The application can save that explanation with the invoice so support can see the original calculation later. Monetary outputs are in integer cents. [Invoice fixture](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/invoice-fixture.ts)
 
 ```typescript
 import { createInvoiceDiBagContainer } from './invoice.di-bag-container.js';
@@ -71,7 +49,27 @@ void main();
 
 The discount read the capped amount. The capped amount read the raw event charge, which used contract revision `C-17` and usage snapshot `U-91`. The rules supply the `why` details. POJO Constructor records the `reads` as those rules run.
 
-### 2. Open the module and add the cap
+### 2. Follow the pricing rules
+
+The customer’s $1,000 subscription includes an allowance for each of three meters. Each meter counts and charges usage differently.
+
+| Meter | November usage and pricing | Charge before the cap |
+| --- | --- | ---: |
+| Processed events | 10,600 events. The first 10,000 are included, then $0.20 per event. | $120.00 |
+| Stored data | Daily storage samples average 140 GiB over the month. The first 100 GiB are included, then $0.50 per GiB. | $20.00 |
+| Outbound transfer | 170 GiB. The first 50 GiB are included, the next 100 cost $0.10 per GiB, and the last 20 cost $0.05 per GiB. | $11.00 |
+
+For protected contracts, cap the event charge at **$90** before applying the **10% event discount**. Then apply the $30 service credit and, for this fixture, tax the resulting subtotal at 8%. The discount uses the billed event charge. The subtotal and tax use the updated charge and discount.
+
+| Invoice line | Before cap | With cap |
+| --- | ---: | ---: |
+| Billed event overage | $120.00 | $90.00 |
+| Event discount | −$12.00 | −$9.00 |
+| Subtotal after discount and credit | $1,109.00 | $1,082.00 |
+| Tax | $88.72 | $86.56 |
+| **Total due** | **$1,197.72** | **$1,168.56** |
+
+The cap waived **$30.00** in gross charges. The customer pays **$29.16 less** because the discount and tax changed too.
 
 Each meter owns its charge calculation. The field rules for events, storage, and transfer all read the same contract and usage fields. Those reads are shared within a build. The math lives in ordinary TypeScript functions, including the tiered transfer calculation and the rounding for each metered charge. [Billing formulas and contracts](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/invoice-rules.ts)
 
@@ -111,19 +109,39 @@ const preview = await invoice.select('subtotal', 'tax', 'total')
 
 Finance can explain the waiver without reading credits or requesting tax. Preview asks for tax and retains the subtotal during a tax outage. The issuance path uses `build`, which rejects when a selected field fails.
 
-### 4. Compare with plain TypeScript
+### 4. Add a support view in both versions
 
-The alternative uses the same readers, fixtures, and billing formulas. It memoizes the event calculation inside a single invoice session, composes the lines explicitly, and gives each caller its own function. It also assembles the evidence support needs for the discount.
+Support asks to see **billed overage, event discount, and gross waiver** together. In POJO Constructor, the caller can select the three existing fields and explain any of them.
 
 ```ts
-const invoice = createInvoiceFunctions(createInvoiceReaders(true), invoiceRequest);
-const issued = await invoice.issue();
-console.log(issued.value.total); // 116856
-console.log(issued.eventDiscountExplanation.capCents); // 9000
-console.log(issued.eventDiscountExplanation.contractRevision); // C-17
+const adjustment = await invoice
+  .select('billedEventOverage', 'eventDiscount', 'grossEventWaiver')
+  .build({ input: invoiceRequest });
+
+console.log(adjustment.value);
+// { billedEventOverage: 9000, eventDiscount: -900, grossEventWaiver: 3000 }
+console.log(adjustment.explain(['grossEventWaiver']));
 ```
 
-Plain functions work when the set of invoice views and explanations is small. As callers ask for different fields and explanations, the projection gives them one way to select fields, reuse dependencies and handle failures. A new rule records its own evidence where it runs, and callers can follow its actual reads through the result. [Plain TypeScript implementation](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/invoice-plain.ts)
+The waiver explanation shows the $120 raw charge and the $90 billed charge, with recorded reads leading to the contract and usage snapshot. This view reads the contract and usage once each. It skips evaluating the storage and transfer charges, and it skips the credit and tax lookups.
+
+The plain TypeScript version uses the same formulas and also reads the contract and usage only once. It adds this small `adjustment()` function to reuse the memoized pricing calculation and explicitly return the evidence it prepared.
+
+```ts
+async function adjustment() {
+  const { rawCents, billedCents, eventDiscount, eventDiscountExplanation } = await eventPricing();
+  return {
+    value: {
+      billedEventOverage: billedCents,
+      eventDiscount,
+      grossEventWaiver: rawCents - billedCents,
+    },
+    evidence: eventDiscountExplanation,
+  };
+}
+```
+
+Both approaches produce the same numbers. Plain TypeScript is a good fit when the views are few and stable. The projection pays off when callers keep asking for new combinations. They can select existing fields directly, and each field’s explanation follows what that build actually read. [Plain TypeScript implementation](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/invoice-plain.ts)
 
 Run both implementations from a repository checkout with `npm ci` and `npm run example -- invoice`.
 

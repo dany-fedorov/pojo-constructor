@@ -13,26 +13,8 @@ export function createInvoiceFunctions(readers: InvoiceReaders, request: Invoice
     ]);
     const rawCents = eventCharge(contract, usage);
     const billedCents = applyEventCap(rawCents, contract.eventCapCents);
-    return { contract, usage, rawCents, billedCents };
-  }
-
-  function eventPricing() {
-    return eventPricingWork ??= loadEventPricing();
-  }
-
-  async function lines() {
-    const [{ contract, usage, rawCents, billedCents }, credit] = await Promise.all([
-      eventPricing(), readers.readCredit(request),
-    ]);
-    const value: InvoiceLines = {
-      subscription: contract.subscriptionCents,
-      billedEventOverage: billedCents,
-      storage: storageCharge(contract, usage),
-      transfer: transferCharge(contract, usage),
-      eventDiscount: discountOnEvents(billedCents, contract.eventDiscountBasisPoints),
-      serviceCredit: -credit.cents,
-    };
-    // This caller explicitly assembles the evidence it wants to save.
+    const eventDiscount = discountOnEvents(billedCents, contract.eventDiscountBasisPoints);
+    // The application chooses the evidence to carry with this calculation.
     const eventDiscountExplanation = {
       discountBasisPoints: contract.eventDiscountBasisPoints,
       billedEventOverageCents: billedCents,
@@ -43,6 +25,25 @@ export function createInvoiceFunctions(readers: InvoiceReaders, request: Invoice
       events: usage.events,
       includedEvents: contract.includedEvents,
       centsPerEvent: contract.eventRateCents,
+    };
+    return { contract, usage, rawCents, billedCents, eventDiscount, eventDiscountExplanation };
+  }
+
+  function eventPricing() {
+    return eventPricingWork ??= loadEventPricing();
+  }
+
+  async function lines() {
+    const [{ contract, usage, billedCents, eventDiscount, eventDiscountExplanation }, credit] = await Promise.all([
+      eventPricing(), readers.readCredit(request),
+    ]);
+    const value: InvoiceLines = {
+      subscription: contract.subscriptionCents,
+      billedEventOverage: billedCents,
+      storage: storageCharge(contract, usage),
+      transfer: transferCharge(contract, usage),
+      eventDiscount,
+      serviceCredit: -credit.cents,
     };
     return { value, eventDiscountExplanation };
   }
@@ -71,5 +72,17 @@ export function createInvoiceFunctions(readers: InvoiceReaders, request: Invoice
     return { grossEventWaiver: rawCents - billedCents };
   }
 
-  return { issue, preview, finance };
+  async function adjustment() {
+    const { rawCents, billedCents, eventDiscount, eventDiscountExplanation } = await eventPricing();
+    return {
+      value: {
+        billedEventOverage: billedCents,
+        eventDiscount,
+        grossEventWaiver: rawCents - billedCents,
+      },
+      evidence: eventDiscountExplanation,
+    };
+  }
+
+  return { issue, preview, finance, adjustment };
 }

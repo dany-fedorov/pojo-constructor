@@ -23,6 +23,21 @@ async function main() {
       await invoiceDiBagContainer.close();
     }
   }
+  const readers = createInvoiceReaders(true);
+  const supportDiBagContainer = createInvoiceDiBagContainer(readers);
+  try {
+    const adjustment = await supportDiBagContainer.resolve('invoice')
+      .select('billedEventOverage', 'eventDiscount', 'grossEventWaiver')
+      .build({ input: invoiceRequest });
+    console.log(JSON.stringify({
+      support: adjustment.value,
+      waiverExplanation: adjustment.explain(['grossEventWaiver']),
+      plainTypeScript: await createInvoiceFunctions(readers, invoiceRequest).adjustment(),
+    }, null, 2));
+  } finally {
+    await supportDiBagContainer.close();
+  }
+
   const readersWithTaxOutage = {
     ...createInvoiceReaders(true),
     async quoteTax() { throw new Error('Tax service unavailable'); },

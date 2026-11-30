@@ -70,6 +70,23 @@ test('finance can explain the waiver without tax and preview retains its subtota
     assert.deepEqual([creditReads, taxReads], [0, 0]);
     assert.equal(waiver.explain(['grossEventWaiver'])?.nodes.filter(n => n.label === 'rawEventOverage').length, 1);
     contractReads = usageReads = 0;
+    const adjustment = await invoice
+      .select('billedEventOverage', 'eventDiscount', 'grossEventWaiver')
+      .build({ input: invoiceRequest });
+    assert.deepEqual(adjustment.value, {
+      billedEventOverage: 9000, eventDiscount: -900, grossEventWaiver: 3000,
+    });
+    assert.deepEqual([contractReads, usageReads, creditReads, taxReads], [1, 1, 0, 0]);
+    assert.deepEqual(adjustment.explain(['grossEventWaiver'])?.nodes[0]?.why, {
+      rawCents: 12000, billedCents: 9000,
+    });
+    const plainAdjustment = await createInvoiceFunctions(counted, invoiceRequest).adjustment();
+    assert.deepEqual(plainAdjustment.value, adjustment.value);
+    assert.equal(plainAdjustment.evidence.contractRevision, 'C-17');
+    assert.equal(plainAdjustment.evidence.usageSnapshotId, 'U-91');
+    assert.deepEqual([contractReads, usageReads, creditReads, taxReads], [2, 2, 0, 0]);
+
+    contractReads = usageReads = 0;
     const preview = await invoice.select('subtotal', 'tax', 'total').buildPartial({ input: invoiceRequest });
     assert.deepEqual(preview.value, { subtotal: 108200 });
     assert.deepEqual(preview.failures.map(f => f.path), [['tax'], ['total']]);
