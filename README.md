@@ -99,18 +99,6 @@ A field supplies a plain JSON object in `why`. Record the source, revision, rule
 
 Set `cacheKey` in the second argument to `project` to share work for equivalent inputs. The default compares objects by reference. Set `concurrency` there or on an individual build to limit how many selected fields start at once. The default starts all selected fields. A strict build rejects with `PojoBuildError`; its `failures` keep the original errors and output paths.
 
-## Migrating from v10
+## Requirements
 
-v11 requires DI Bag 0.5.2 or a compatible 0.5.x release and supports strict TypeScript 6.0.3 or newer.
-
-| Existing v10 code | v11 equivalent |
-| --- | --- |
-| `definePojo`, a constructor, or a class builder | Install `pojoModule`, create fields with ordinary DI providers, and export a projection. |
-| Sync, async, combined, plain and boxed builds | Use `await projection.build({ input })`. Rules can still return immediately. Take `result.value` for a plain object. |
-| `selectOutputFields`, `buildPartialAsync` | Use `select` and `buildPartial`. |
-| `resolveCached`, `resolveUncached`, prepared builds | Use `ctx.read` and `ctx.readFresh`. Share a field handle across outputs in a single build. |
-| Field metadata and path inspection | Put JSON evidence in `why` and call `result.explain(path)`. Use `optionalField` to explain an omission. |
-| Named variant overlays | Pass a scenario as input or compose a second projection. Rebuilding recomputes dependent fields under that scenario. |
-| Mode adapters, SAS Box, Val Box and decorators | Wrap the rule or DI provider. Acquire the SAS Box value or inspect the Val Box snapshot at the field boundary, and return a field outcome with its source and presence. |
-
-Consumers that need a synchronous build or the TypeScript 4.9 surface can stay on v10. [Generated API reference](https://dany-fedorov.github.io/pojo-constructor/modules.html)
+v11 requires DI Bag 0.5.2 or a compatible 0.5.x release and supports strict TypeScript 6.0.3 or newer. [Generated API reference](https://dany-fedorov.github.io/pojo-constructor/modules.html)

@@ -85,47 +85,8 @@ subtotal {&quot;source&quot;:&quot;invoice&quot;,&quot;revision&quot;:&quot;A7&q
 </tbody>
 </table>
 <p>Set <code>cacheKey</code> in the second argument to <code>project</code> to share work for equivalent inputs. The default compares objects by reference. Set <code>concurrency</code> there or on an individual build to limit how many selected fields start at once. The default starts all selected fields. A strict build rejects with <code>PojoBuildError</code>; its <code>failures</code> keep the original errors and output paths.</p>
-<h2 id="migrating-from-v10" class="tsd-anchor-link">Migrating from v10<a href="#migrating-from-v10" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
-<p>v11 requires DI Bag 0.5.2 or a compatible 0.5.x release and supports strict TypeScript 6.0.3 or newer.</p>
-<table>
-<thead>
-<tr>
-<th>Existing v10 code</th>
-<th>v11 equivalent</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>definePojo</code>, a constructor, or a class builder</td>
-<td>Install <code>pojoModule</code>, create fields with ordinary DI providers, and export a projection.</td>
-</tr>
-<tr>
-<td>Sync, async, combined, plain and boxed builds</td>
-<td>Use <code>await projection.build({ input })</code>. Rules can still return immediately. Take <code>result.value</code> for a plain object.</td>
-</tr>
-<tr>
-<td><code>selectOutputFields</code>, <code>buildPartialAsync</code></td>
-<td>Use <code>select</code> and <code>buildPartial</code>.</td>
-</tr>
-<tr>
-<td><code>resolveCached</code>, <code>resolveUncached</code>, prepared builds</td>
-<td>Use <code>ctx.read</code> and <code>ctx.readFresh</code>. Share a field handle across outputs in a single build.</td>
-</tr>
-<tr>
-<td>Field metadata and path inspection</td>
-<td>Put JSON evidence in <code>why</code> and call <code>result.explain(path)</code>. Use <code>optionalField</code> to explain an omission.</td>
-</tr>
-<tr>
-<td>Named variant overlays</td>
-<td>Pass a scenario as input or compose a second projection. Rebuilding recomputes dependent fields under that scenario.</td>
-</tr>
-<tr>
-<td>Mode adapters, SAS Box, Val Box and decorators</td>
-<td>Wrap the rule or DI provider. Acquire the SAS Box value or inspect the Val Box snapshot at the field boundary, and return a field outcome with its source and presence.</td>
-</tr>
-</tbody>
-</table>
-<p>Consumers that need a synchronous build or the TypeScript 4.9 surface can stay on v10. <a href="https://dany-fedorov.github.io/pojo-constructor/modules.html">Generated API reference</a></p>
+<h2 id="requirements" class="tsd-anchor-link">Requirements<a href="#requirements" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="assets/icons.svg#icon-anchor"></use></svg></a></h2>
+<p>v11 requires DI Bag 0.5.2 or a compatible 0.5.x release and supports strict TypeScript 6.0.3 or newer. <a href="https://dany-fedorov.github.io/pojo-constructor/modules.html">Generated API reference</a></p>
 </div></div>
 <div class="col-sidebar">
 <div class="page-menu">
@@ -146,7 +107,7 @@ subtotal {&quot;source&quot;:&quot;invoice&quot;,&quot;revision&quot;:&quot;A7&q
 <li><a href="#share-a-feature-across-bags"><span>Share a feature across bags</span></a></li>
 <li><a href="#read-the-explanation"><span>Read the explanation</span></a></li>
 <li><a href="#define-and-build-fields"><span>Define and build fields</span></a></li>
-<li><a href="#migrating-from-v10"><span>Migrating from v10</span></a></li></ul></div></details></div>
+<li><a href="#requirements"><span>Requirements</span></a></li></ul></div></details></div>
 <div class="site-menu">
 <nav id="tsd-sidebar-links" class="tsd-navigation"><a href="https://github.com/dany-fedorov/pojo-constructor" class="tsd-nav-link">GitHub</a><a href="https://www.npmjs.com/package/pojo-constructor" class="tsd-nav-link">npm</a></nav>
 <nav class="tsd-navigation"><a href="modules.html">POJO Constructor</a>

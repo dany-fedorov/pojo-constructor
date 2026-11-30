@@ -6,13 +6,11 @@
 - Follow `result.explain(path)` from a selected field to the evaluations it consulted. Each read refers to a build-local ID. Successful and omitted fields preserve their rule's JSON evidence after the bag closes.
 - Use `buildPartial` for ordered errors and surviving fields. A rule can compose another projection and preserve its nested paths.
 
-### Breaking changes and migration
+### Breaking changes
 
-- Install `di-bag` as a peer and use TypeScript 6.0.3 or newer in strict mode. Replace `definePojo`, class helpers, and constructor families with `field`, `optionalField`, and `pojo.forInput().project()`.
-- Builds return promises. Migrate synchronous, combined, boxed, plain and prepared builds to `await projection.build({ input })`. Access the plain object through `result.value`. Use `select` for output selection.
-- Replace resolver metadata and path helpers with `why` and `explain`. Replace cached and uncached name proxies with `ctx.read`, `ctx.inspect`, and `ctx.readFresh` on handles.
-- Express variants as scenario inputs or separately composed projections. Dependent fields recompute when a scenario is built.
-- Move decorators and cross-mode adapters to rule or DI provider wrappers. Convert SAS Box acquisitions and Val Box snapshots at the rule boundary. Preserve value presence with an explicit present or omitted outcome.
+- DI Bag 0.5.2 or a compatible 0.5.x release is a required peer dependency. The supported compiler floor is strict TypeScript 6.0.3.
+- The public API now uses DI Bag modules, field handles, and async projections. This major removes `definePojo`, the constructor families, synchronous and prepared builds, and the class helpers.
+- `result.explain(path)` exposes field provenance. This major removes v10 field metadata and path helpers, named variant overlays, mode adapters, and constructor decorators.
 
 ## 10.0.0
 
