@@ -1,20 +1,17 @@
 {
   "name": "pojo-constructor",
-  "version": "10.0.0",
-  "description": "Configuration as code helper for TypeScript.",
-  "main": "./index.js",
-  "types": "./index.d.ts",
+  "version": "11.0.0",
+  "description": "Build typed plain objects in DI Bag and explain how each field got its value.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "scripts": {
-    "test": "NODE_OPTIONS='--stack-trace-limit=1000' ./node_modules/.bin/jest",
-    "build": "tsc -p ./tsconfig.build.json",
-    "prepare-me": "rm -rf ./dist ./npm-module-build && npm run build",
-    "prepublish-me": "npm run prepare-me && mv dist ./npm-module-build && cp package.json README.md CHANGELOG.md LICENSE ./npm-module-build/",
-    "publish-me": "npm run prepublish-me && cd npm-module-build && npm publish --access public --registry https://registry.npmjs.org/",
-    "postpublish-me": "rm -fr npm-module-build",
-    "build-watch": "chokidar './src/**/*.ts' -c 'npm run build' -i './node_modules/**/*' --initial",
-    "ts-file": "ts-node -r tsconfig-paths/register -T -s",
-    "test-ci": "npm run test -- --ci --coverage",
-    "test:package": "npm run prepublish-me && sh scripts/test-package.sh"
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json",
+    "build-watch": "tsc -p tsconfig.build.json --watch",
+    "example": "sh scripts/run-fixtures.sh example",
+    "test": "sh scripts/run-fixtures.sh test",
+    "test-ci": "sh scripts/run-fixtures.sh test",
+    "prepack": "npm run build",
+    "test:package": "sh scripts/test-package.sh"
   },
   "repository": {
     "type": "git",
@@ -38,30 +35,24 @@
   "author": "Dany Fedorov",
   "license": "MIT",
   "devDependencies": {
-    "@jest/types": "^28.1.3",
-    "@tsconfig/strictest": "^1.0.2",
-    "@types/debug": "^4.1.7",
-    "@types/jest": "^29.2.4",
-    "@types/node": "^18.7.3",
-    "@types/uuid": "^9.0.0",
-    "@typescript-eslint/eslint-plugin": "5.47.1",
-    "@typescript-eslint/parser": "5.58.0",
-    "axios": "^1.2.2",
-    "chokidar": "^3.5.3",
-    "eslint": "8.38.0",
-    "eslint-config-prettier": "8.6.0",
-    "eslint-plugin-import": "2.27.5",
-    "jest": "^28.1.2",
-    "prettier": "2.8.7",
-    "ts-jest": "^28.0.5",
-    "ts-node": "^10.8.2",
-    "tsconfig-paths": "^4.1.0",
-    "typedoc": "^0.24.1",
-    "typescript": "4.9.4"
+    "@types/node": "^24.0.0",
+    "di-bag": "0.5.2",
+    "typedoc": "0.28.20",
+    "typescript": "6.0.3"
   },
-  "dependencies": {
-    "@esm2cjs/p-map": "^5.5.0",
-    "debug": "^4.3.4",
-    "safe-stable-stringify": "^2.4.1"
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "peerDependencies": {
+    "di-bag": ">=0.5.2 <0.6.0"
   }
 }

@@ -1,14 +1,12 @@
 {
-  "extends": "@tsconfig/strictest/tsconfig.json",
   "compilerOptions": {
-    "baseUrl": "./src",
-    "outDir": "./dist",
-    "declaration": true,
-    "paths": {}
+    "target": "ES2022",
+    "module": "Node16",
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noUncheckedIndexedAccess": true,
+    "types": ["node"],
+    "noEmit": true
   },
-  "include": [
-    "src",
-    "examples",
-    "tests"
-  ]
+  "include": ["src", "tests", "examples"]
 }

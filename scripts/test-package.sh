@@ -4,35 +4,90 @@ set -eu
 project_dir=$(pwd)
 consumer_dir=$(mktemp -d)
 trap 'rm -rf "$consumer_dir"' EXIT
+npm pack --pack-destination "$consumer_dir" --loglevel error
 cd "$consumer_dir"
+set -- pojo-constructor-*.tgz
+test "$#" -eq 1
+tarball=$1
+tar -tzf "$tarball" | awk '
+  /^package\/(package.json|README.md|CHANGELOG.md|LICENSE)$/ { next }
+  /^package\/dist\/.*\.(js|d\.ts)$/ { next }
+  { print "Unexpected package file: " $0; exit 1 }
+'
 
-# npm scripts put a transitive copy of npm on PATH. Use the caller's npm.
-tarball=$(node "$npm_execpath" pack --silent "$project_dir/npm-module-build")
-echo '{"name":"quickstart-consumer","version":"1.0.0","private":true}' > package.json
-node "$npm_execpath" install --ignore-scripts --no-audit --no-fund "./$tarball"
+# Use the release's compiler and DI Bag version in an independent installation.
+node - "$project_dir/package.json" <<'JS'
+const { devDependencies } = require(process.argv[2]);
+require('node:fs').writeFileSync('package.json', JSON.stringify({
+  name: 'pojo-quickstart-consumer',
+  private: true,
+  dependencies: { 'di-bag': devDependencies['di-bag'] },
+  devDependencies: {
+    typescript: devDependencies.typescript,
+    '@types/node': devDependencies['@types/node']
+  }
+}));
+JS
+npm install --include=dev --ignore-scripts --no-audit --no-fund --prefer-offline "./$tarball"
 
 package_dir=node_modules/pojo-constructor
-test -f "$package_dir/index.js"
-test -f "$package_dir/index.d.ts"
-cmp "$project_dir/README.md" "$package_dir/README.md"
-cmp "$project_dir/CHANGELOG.md" "$package_dir/CHANGELOG.md"
-cmp "$project_dir/LICENSE" "$package_dir/LICENSE"
+test -f "$package_dir/dist/index.js"
+test -f "$package_dir/dist/index.d.ts"
+for doc in README.md CHANGELOG.md LICENSE; do
+  cmp "$project_dir/$doc" "$package_dir/$doc"
+done
 
-sed "s|'../src'|'pojo-constructor'|g" \
-  "$project_dir/examples/example-13-tenant-settings.ts" > quickstart.ts
-cp "$project_dir/scripts/package-consumer-types.ts" .
-"$project_dir/node_modules/.bin/tsc" --strict --exactOptionalPropertyTypes \
-  --noUncheckedIndexedAccess --skipLibCheck false --target ES2020 \
-  --module commonjs --moduleResolution node --esModuleInterop \
-  quickstart.ts package-consumer-types.ts
-node quickstart.js > actual.jsonl
-awk '/^```text$/ { output = 1; next } output && /^```$/ { exit } output' \
+# Execute the actual README snippet and compare it to its documented output.
+awk '/^```(ts|typescript)$/ { printing = 1; next } printing && /^```$/ { exit } printing' \
+  "$package_dir/README.md" > quickstart.ts
+awk '/^```text$/ { printing = 1; next } printing && /^```$/ { exit } printing' \
   "$package_dir/README.md" > expected.jsonl
+test -s quickstart.ts
 test -s expected.jsonl
+sed "s|'../src/index.js'|'pojo-constructor'|" "$project_dir/examples/di-bag-settings.ts" > di-bag-settings.ts
+cp "$project_dir/scripts/package-consumer-types.ts" .
+./node_modules/.bin/tsc --strict --noEmit --target ES2022 --module Node16 --types node \
+  quickstart.ts di-bag-settings.ts
+./node_modules/.bin/tsc --strict --exactOptionalPropertyTypes --noUncheckedIndexedAccess \
+  --skipLibCheck false --target ES2022 --module Node16 --types node \
+  quickstart.ts di-bag-settings.ts package-consumer-types.ts
+# Consumers may use either CommonJS (above) or native ESM named imports.
+node --input-type=module <<'JS'
+import assert from 'node:assert/strict';
+import { DiBag } from 'di-bag';
+import { field, pojoModule } from 'pojo-constructor';
+
+const app = DiBag.createBuilder().withInstalledModules([pojoModule]).buildContainer();
+try {
+  const count = field('count', () => ({ value: 3, why: { source: 'example' } }));
+  const projection = app.resolve('pojo').forInput().project({ count: () => count });
+  const result = await projection.build({ input: undefined });
+  assert.deepEqual(result.value, { count: 3 });
+} finally {
+  await app.close();
+}
+JS
+
+node quickstart.js > actual.jsonl
 diff -u expected.jsonl actual.jsonl
 cat actual.jsonl
 
-# Publish the same archive that the isolated consumer installed.
+node di-bag-settings.js > tenant.jsonl
+node <<'JS'
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const rows = readFileSync('tenant.jsonl', 'utf8').trim().split('\n').map(row => JSON.parse(row));
+assert.deepEqual(rows, [
+  { tenant: 'acme', settings: { canSend: false }, evidence: [
+      { rule: 'budget > 0' }, { source: 'policy', revision: '42' }
+  ] },
+  { tenant: 'birch', settings: { canSend: false }, evidence: [
+      { rule: 'budget > 0' }, { source: 'default', reason: 'budget absent from policy' }
+  ] }
+]);
+JS
+cat tenant.jsonl
+
 if [ -n "${VERIFIED_PACKAGE_DIR:-}" ]; then
   mkdir -p "$VERIFIED_PACKAGE_DIR"
   cp "$tarball" "$VERIFIED_PACKAGE_DIR/"

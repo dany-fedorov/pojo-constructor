@@ -1,3 +1,19 @@
+## 11.0.0
+
+### Explain a field value
+
+- Install the shared `pojoModule` in a DI Bag host. Compose reusable field handles into a typed projection and inject the projection into other services.
+- Follow `result.explain(path)` from a selected field to the evaluations it consulted. Each read refers to a build-local ID. Successful and omitted fields preserve their rule's JSON evidence after the bag closes.
+- Use `buildPartial` for ordered errors and surviving fields. A rule can compose another projection and preserve its nested paths.
+
+### Breaking changes and migration
+
+- Install `di-bag` as a peer and use TypeScript 6.0.3 or newer in strict mode. Replace `definePojo`, class helpers, and constructor families with `field`, `optionalField`, and `pojo.forInput().project()`.
+- Builds return promises. Migrate synchronous, combined, boxed, plain and prepared builds to `await projection.build({ input })`. Access the plain object through `result.value`. Use `select` for output selection.
+- Replace resolver metadata and path helpers with `why` and `explain`. Replace cached and uncached name proxies with `ctx.read`, `ctx.inspect`, and `ctx.readFresh` on handles.
+- Express variants as scenario inputs or separately composed projections. Dependent fields recompute when a scenario is built.
+- Move decorators and cross-mode adapters to rule or DI provider wrappers. Convert SAS Box acquisitions and Val Box snapshots at the rule boundary. Preserve value presence with an explicit present or omitted outcome.
+
 ## 10.0.0
 
 ### Breaking changes
