@@ -6,6 +6,14 @@ updates:
       interval: weekly
     commit-message:
       prefix: build
+    ignore:
+      # Match the Node 24 runtime in .nvmrc.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # TypeDoc and the minimum-compiler check use TypeScript 6.
+      # The build compiler is updated separately as typescript-native.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
