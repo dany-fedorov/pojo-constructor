@@ -1,12 +1,40 @@
 # POJO Constructor
 
-**Why is this tenant’s request budget zero?** Build the settings from one policy read and keep the answer alongside each value.
+Build just the settings you need from one shared policy read. POJO Constructor can also tell you where each value came from.
 
-POJO Constructor builds typed objects from field resolvers. Define each rule in its own function, share synchronous or asynchronous dependencies within a build, and select the fields your caller should see. Use it for service configuration, tenant policies, or any object whose fields have independent rules and shared inputs.
+```sh
+npm install pojo-constructor
+```
+
+```typescript
+import { definePojo, fieldFromAsync } from 'pojo-constructor';
+
+type Fields = { policy: { budget: number }; budget: number; canSend: boolean };
+let policyReads = 0;
+
+const settings = definePojo<Fields>({
+  policy: () => fieldFromAsync(async () => {
+    policyReads++;
+    return { value: { budget: 0 } };
+  }),
+  budget: (_, { resolveCached }) => fieldFromAsync(async () => ({
+    value: (await resolveCached.policy().async()).value.budget,
+    metadata: 'tenant policy',
+  })),
+  canSend: (_, { resolveCached }) => fieldFromAsync(async () => ({
+    value: (await resolveCached.policy().async()).value.budget > 0,
+  })),
+}).selectOutputFields('budget', 'canSend');
+
+const result = await settings.buildAsync();
+console.log(result.value);                     // { budget: 0, canSend: false }
+console.log(result.requireFieldAt(['budget'])); // { value: 0, metadata: 'tenant policy' }
+console.log(policyReads);                       // 1
+```
 
 ## Examples
 
-Install the package with `npm install pojo-constructor`. The published types require TypeScript 4.9.4 or later. The package verification builds the library and compiles a strict external consumer with 4.9.4.
+The published types require TypeScript 4.9.4 or later. The package verification builds the library and compiles a strict external consumer with 4.9.4.
 
 ### Build an object from field rules
 
