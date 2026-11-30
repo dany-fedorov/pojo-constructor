@@ -156,22 +156,47 @@ A field supplies a plain JSON object in `why`. Record the source, revision, rule
 - A rule can return a nested projection with `ctx.build(projection, { input })`. An explanation for a nested path then leads to the inner field. For a plain record or array returned by one rule, nested own properties share that rule’s evidence. The build snapshots property names and links, including cycles, so later edits to the value leave the historical paths intact. Accessors, functions, class instances and objects that deny reflection are leaves.
 - The result holds a detached explanation. Looking up the same path again reuses the recorded evidence and performs no I/O. Raw input, private field values, and service references stay outside the explanation. Only put details you intend readers to see in `why`.
 
-## Define and build fields
+## API reference
+
+The generated reference includes the full TypeScript signatures and exported types. [Browse the API reference](https://dany-fedorov.github.io/pojo-constructor/modules.html)
+
+### Setup and field rules
 
 | Operation | Behavior |
 | --- | --- |
+| `pojoModule` | Install this DI Bag module to make the `pojo` service available. The service implements `PojoRuntime`. |
 | `field<Input, Value>(label, resolve)` | Returns a reusable handle. The rule returns `{ value, why }` immediately or through a promise. Two handles can have the same label and retain separate identities. |
 | `optionalField<Input, Value>(label, resolve)` | Also accepts `{ omitted: true, why }`. |
-| `ctx.read(field)` | Reads a value, inheriting the rule’s input. Pass a second argument to override it. An omitted value causes the read to fail. A promise-valued field is awaited here. `inspect` preserves the original payload. |
-| `ctx.inspect(field)` | Returns a presence check, either `{ present: true, value }` or `{ present: false }`, so the rule can handle omission. |
-| `ctx.readFresh(field)` | Runs a new evaluation and records its own ID. Ordinary reads share successful results and pending work by field and input key. A later read can retry a failure. |
-| `pojo.forInput<Input>().project(getters)` | Defines the public output names. Each getter supplies a field handle when that output is requested. |
-| `projection.select(...keys)` | Returns a projection of those keys. Selection order determines output assembly order. An empty selection builds an empty object. |
-| `await projection.build({ input })` | Builds all selected fields and returns their plain object and explanations. A failed selected field rejects the build. |
-| `await projection.buildPartial({ input })` | Returns successful output and ordered failures with their paths and original errors. Selected failed fields can still be explained. |
+| `ctx.input` | The input for the current field evaluation. |
+| `ctx.read(field, input?)` | Reads a value, inheriting the rule’s input. Pass a second argument to override it. An omitted value causes the read to fail. A promise-valued field is awaited here. `inspect` preserves the original payload. |
+| `ctx.inspect(field, input?)` | Returns a presence check, either `{ present: true, value }` or `{ present: false }`, so the rule can handle omission. |
+| `ctx.readFresh(field, input?)` | Runs a new evaluation and records its own ID. Ordinary reads share successful results and pending work by field and input key. A later read can retry a failure. |
+| `ctx.build(projection, { input })` | Builds a nested projection in the current evaluation. Return its outcome from a field rule to preserve explanations for the nested paths. |
 
-Set `cacheKey` in the second argument to `project` to share work for equivalent inputs. The default compares objects by reference. Set `concurrency` there or on an individual build to limit how many selected fields start at once. The default starts all selected fields. A strict build rejects with `PojoBuildError`; its `failures` keep the original errors and output paths.
+### Projections and builds
+
+| Operation | Behavior |
+| --- | --- |
+| `pojo.forInput<Input>()` | Returns an `InputProjector<Input>` for fields that use this input type. |
+| `projector.project(getters, options?)` | Defines the public output names. Each getter supplies a field handle when that output is requested. |
+| `projection.select(...keys)` | Returns a projection of those keys. Selection order determines output assembly order. An empty selection builds an empty object. |
+| `await projection.build({ input, concurrency? })` | Builds all selected fields and returns their plain object and explanations. A failed selected field rejects the build. |
+| `await projection.buildPartial({ input, concurrency? })` | Returns successful output and ordered failures with their paths and original errors. Selected failed fields can still be explained. |
+
+The second argument to `project` accepts `cacheKey(input)` and `concurrency`. By default, the cache uses input identity and all selected fields can start at once. Concurrency accepts a positive safe integer or `Infinity`. A build can override the projection’s concurrency.
+
+### Results and errors
+
+| Member | Behavior |
+| --- | --- |
+| `BuildResult.value` | The output object. An explicitly omitted optional field has no own property. |
+| `BuildResult.explain(path)` | Returns an `Explanation` for a path such as `['shipping']`, or `undefined` if the path has no recorded evaluation. |
+| `Explanation` | Contains `rootId` and the reachable `nodes`. Each `ProvenanceNode` has an `id`, `label`, `status`, ordered `reads`, and optional `why` evidence. |
+| `PartialBuildResult.failures` | Contains the failed output paths in selection order. Each `FieldFailure` gives the `path` and original `error`. Successful fields remain in `value`. |
+| `PojoBuildError` | A strict build rejects with this error when any selected field fails. Inspect its `failures` to find the underlying errors. |
+| `FieldDependencyCycleError` | The resolver encountered a dependency cycle. Its `fields` array gives the cycle’s field labels. |
+| `FieldOmittedError` | A value-only read encountered an omitted field. Its `label` identifies the field. Use `ctx.inspect` to handle omission explicitly. |
 
 ## Requirements
 
-v11 requires DI Bag 0.5.2 or a compatible 0.5.x release and supports strict TypeScript 6.0.3 or newer. [Generated API reference](https://dany-fedorov.github.io/pojo-constructor/modules.html)
+v11 requires DI Bag 0.5.2 or a compatible 0.5.x release and supports strict TypeScript 6.0.3 or newer.
