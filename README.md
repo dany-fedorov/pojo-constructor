@@ -6,36 +6,27 @@
 npm install pojo-constructor di-bag
 ```
 
+## Build one field
+
+A field turns the build input into a value and supplies evidence in `why`. A projection names the fields that can appear in the output.
+
 ```typescript
 import { DiBag } from 'di-bag';
-import { field, pojoModule, type Field } from 'pojo-constructor';
-
-type Invoice = { subtotal: number; revision: string };
+import { field, pojoModule } from 'pojo-constructor';
 
 async function example() {
-  const app = DiBag.createBuilder()
-    .withInstalledModules([pojoModule])
-    .withServices({ invoice: (): Invoice => ({ subtotal: 120, revision: 'A7' }) })
-    .withServices({
-      subtotal: (deps: { invoice: Invoice }) => field<void, number>('subtotal', () => ({
-        value: deps.invoice.subtotal, why: { source: 'invoice', revision: deps.invoice.revision },
-      })),
-    })
-    .withServices({
-      shipping: (deps: { subtotal: Field<void, number> }) => field<void, number>('shipping', async ctx => ({
-        value: (await ctx.read(deps.subtotal)) >= 100 ? 0 : 5,
-        why: { rule: 'free shipping for subtotals of 100 or more' },
-      })),
-    })
-    .buildContainer();
+  const app = DiBag.createBuilder().withInstalledModules([pojoModule]).buildContainer();
 
   try {
-    const checkout = app.resolve('pojo').forInput<void>().project({ shipping: () => app.resolve('shipping') });
-    const result = await checkout.build({ input: undefined });
+    const projector = app.resolve('pojo').forInput<number>();
+    const subtotal = field<number, number>('subtotal', ({ input }) => ({
+      value: input,
+      why: { source: 'invoice', revision: 'A7' },
+    }));
+
+    const result = await projector.project({ subtotal: () => subtotal }).build({ input: 120 });
     console.log(JSON.stringify(result.value));
-    for (const node of result.explain(['shipping'])!.nodes) {
-      console.log(node.label, JSON.stringify(node.why));
-    }
+    console.log(JSON.stringify(result.explain(['subtotal'])?.nodes[0]?.why));
   } finally {
     await app.close();
   }
@@ -45,14 +36,96 @@ void example();
 ```
 
 ```text
-{"shipping":0}
-shipping {"rule":"free shipping for subtotals of 100 or more"}
-subtotal {"source":"invoice","revision":"A7"}
+{"subtotal":120}
+{"source":"invoice","revision":"A7"}
 ```
+
+## Derive a field and follow its explanation
+
+Add this inside the quickstart’s `try` block. The shipping rule reads `subtotal` and inherits the same build input.
+
+```ts
+const shipping = field<number, number>('shipping', async ctx => ({
+  value: (await ctx.read(subtotal)) >= 100 ? 0 : 5,
+  why: { rule: 'Free shipping on subtotals of 100 or more' },
+}));
+
+const checkout = projector.project({ shipping: () => shipping });
+const quote = await checkout.build({ input: 120 });
+
+console.log(quote.value); // { shipping: 0 }
+console.log(quote.explain(['shipping'])?.nodes.map(node => [node.label, node.why]));
+// [
+//   ['shipping', { rule: 'Free shipping on subtotals of 100 or more' }],
+//   ['subtotal', { source: 'invoice', revision: 'A7' }]
+// ]
+```
+
+Only `shipping` appears in the object. Its explanation still includes the subtotal it read. The rule supplies the reason in `why`, and the library records the dependency when `ctx.read` runs.
+
+## Share a read and select the output
+
+Continue in the same block. The total reads both the subtotal and shipping. Shipping also reads the subtotal, so both rules share one subtotal evaluation in this build.
+
+```ts
+const total = field<number, number>('total', async ctx => {
+  const [amount, fee] = await Promise.all([ctx.read(subtotal), ctx.read(shipping)]);
+  return { value: amount + fee, why: { rule: 'Subtotal plus shipping' } };
+});
+
+const totals = projector.project({ shipping: () => shipping, total: () => total });
+const receipt = await totals.select('total').build({ input: 80 });
+
+console.log(receipt.value); // { total: 85 }
+console.log(receipt.explain(['total'])?.nodes.filter(node => node.label === 'subtotal').length);
+// 1
+```
+
+`select` chooses which properties to return. Dependencies of those fields still run. Each new build starts with a fresh cache.
+
+## Explain why a field is absent
+
+Add `optionalField` to the import from `pojo-constructor` and continue in the same block. A receipt can omit the shipping message and still record why it was omitted.
+
+```ts
+const shippingMessage = optionalField<number, string>('shippingMessage', async ctx => {
+  const fee = await ctx.read(shipping);
+  return fee === 0
+    ? { value: 'Free shipping', why: { reason: 'The shipping fee is zero' } }
+    : { omitted: true, why: { reason: 'Free shipping does not apply' } };
+});
+
+const messages = projector.project({ shippingMessage: () => shippingMessage });
+const messageResult = await messages.build({ input: 80 });
+
+console.log(messageResult.value); // {}
+const messageTrace = messageResult.explain(['shippingMessage']);
+console.log(messageTrace?.nodes[0]?.status); // omitted
+console.log(messageTrace?.nodes[0]?.why);    // { reason: 'Free shipping does not apply' }
+```
+
+## Keep the fields that succeeded
+
+Continue in the same block. If a tax lookup fails, `buildPartial` keeps the subtotal and reports the failure at the `tax` path.
+
+```ts
+const tax = field<number, number>('tax', () => {
+  throw new Error('Tax service unavailable');
+});
+
+const estimate = projector.project({ subtotal: () => subtotal, tax: () => tax });
+const partial = await estimate.buildPartial({ input: 80 });
+
+console.log(partial.value); // { subtotal: 80 }
+console.log(partial.failures.map(failure => failure.path)); // [['tax']]
+console.log(partial.explain(['tax'])?.nodes[0]?.status);     // failed
+```
+
+Use `build` when the caller needs all selected fields to succeed. It rejects with a `PojoBuildError` that carries the failure paths and original errors.
 
 ## Share a feature across bags
 
-Put reusable field rules in a sealed DI Bag module. Each provider returns a field handle. A field that needs an application service captures its declared dependency and consults it when the field runs. Export the projection and let the host supply its clients. The same module can run in a server, CLI, or test bag.
+When your fields need services such as a policy reader, put the rules and their projection in a sealed DI Bag module. Each provider returns a field handle. A field that needs an application service captures its declared dependency and consults it when the field runs. Export the projection and let the host supply its clients. The same module can run in a server, CLI, or test bag.
 
 The [runnable settings feature](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/di-bag-settings.ts) exports a projection called `settings` and requires a `policy` reader. Install that feature and the shared runtime when composing the application:
 
