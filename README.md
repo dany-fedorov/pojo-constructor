@@ -1,157 +1,116 @@
 # POJO Constructor
 
-**Why does this field have this value?** Build a plain object and follow any selected field back to the rules and sources that produced it. A checkout can explain that shipping is free because the invoice crossed a threshold, and show which invoice revision it used.
+**Why was this export denied?** Build a plain object and trace a decision back to the rules and data that produced it. Here the API and a support CLI share one export module. The API reads current policy and usage, while support can replay the same request with the records used at the time.
 
 ```sh
 npm install pojo-constructor di-bag
 ```
 
-## Build one field
+## Build and explain an export decision
 
-A field turns the build input into a value and supplies evidence in `why`. A projection names the fields that can appear in the output.
+The feature accepts two services from its host. Save the linked module beside this example and change its library import to `pojo-constructor` when running outside the repository. The example uses in-memory readers. An API can supply its policy client and usage store through the same bindings. [Export decision module](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/export-decision-module.ts)
 
 ```typescript
 import { DiBag } from 'di-bag';
-import { field, pojoModule } from 'pojo-constructor';
+import { pojoModule } from 'pojo-constructor';
+import { exportDecisionModule } from './export-decision-module.js';
 
-async function example() {
-  const app = DiBag.createBuilder().withInstalledModules([pojoModule]).buildContainer();
+async function main() {
+  const app = DiBag.createBuilder()
+    .withInstalledModules([pojoModule, exportDecisionModule])
+    .withServices({
+      policyReader: () => ({
+        read: async (_tenantId: string) =>
+          ({ exportsEnabled: true, dailyLimit: 10_000, revision: '42' }),
+      }),
+      usageReader: () => ({
+        read: async (_tenantId: string, _day: string) =>
+          ({ exportedRows: 8_000, ledgerId: 'acme-2026-11-30-v3' }),
+      }),
+    })
+    .buildContainer();
 
   try {
-    const projector = app.resolve('pojo').forInput<number>();
-    const subtotal = field<number, number>('subtotal', ({ input }) => ({
-      value: input,
-      why: { source: 'invoice', revision: 'A7' },
-    }));
+    const result = await app.resolve('exportDecision')
+      .select('allowed', 'remaining')
+      .build({ input: { tenantId: 'acme', day: '2026-11-30', requestedRows: 5_000 } });
 
-    const result = await projector.project({ subtotal: () => subtotal }).build({ input: 120 });
     console.log(JSON.stringify(result.value));
-    console.log(JSON.stringify(result.explain(['subtotal'])?.nodes[0]?.why));
+    const trace = result.explain(['allowed']);
+    for (const { label, why } of trace?.nodes ?? []) {
+      console.log(label, JSON.stringify(why));
+    }
   } finally {
     await app.close();
   }
 }
 
-void example();
+void main();
 ```
 
 ```text
-{"subtotal":120}
-{"source":"invoice","revision":"A7"}
+{"allowed":false,"remaining":2000}
+allowed {"rule":"Requested rows must fit within the remaining quota","requestedRows":5000,"remaining":2000}
+policy {"source":"tenant policy","revision":"42","exportsEnabled":true,"dailyLimit":10000}
+remaining {"rule":"Daily limit minus rows already exported, floored at zero"}
+usage {"source":"daily usage ledger","day":"2026-11-30","ledgerId":"acme-2026-11-30-v3","exportedRows":8000}
 ```
 
-## Derive a field and follow its explanation
+The loop prints each node’s evidence. The trace also contains the links between those nodes. `allowed` read both `policy` and `remaining`, and `remaining` read `policy` and `usage`. The result has two public fields. The other fields appear only in the explanation.
 
-Add this inside the quickstart’s `try` block. The shipping rule reads `subtotal` and inherits the same build input.
+## Open the feature module
+
+The module exports one service, `exportDecision`. Its field providers hold the rules and declare the services they need. The rest of the application can build a decision without knowing how to calculate the quota.
+
+The `allowed` rule checks policy first. If exports are disabled and the caller selects only `allowed`, it returns before reading the quota or querying the usage ledger.
 
 ```ts
-const shipping = field<number, number>('shipping', async ctx => ({
-  value: (await ctx.read(subtotal)) >= 100 ? 0 : 5,
-  why: { rule: 'Free shipping on subtotals of 100 or more' },
-}));
+// Inside the allowed field's resolver
+const policy = await ctx.read(deps.policy);
+if (!policy.exportsEnabled) {
+  return { value: false, why: { reason: 'Tenant policy disables exports' } };
+}
 
-const checkout = projector.project({ shipping: () => shipping });
-const quote = await checkout.build({ input: 120 });
-
-console.log(quote.value); // { shipping: 0 }
-console.log(quote.explain(['shipping'])?.nodes.map(node => [node.label, node.why]));
-// [
-//   ['shipping', { rule: 'Free shipping on subtotals of 100 or more' }],
-//   ['subtotal', { source: 'invoice', revision: 'A7' }]
-// ]
+const remaining = await ctx.read(deps.remaining);
+const { requestedRows } = ctx.input;
+return {
+  value: requestedRows <= remaining,
+  why: { rule: 'Requested rows must fit within the remaining quota', requestedRows, remaining },
+};
 ```
 
-Only `shipping` appears in the object. Its explanation still includes the subtotal it read. The rule supplies the reason in `why`, and the library records the dependency when `ctx.read` runs.
+When the caller also selects `remaining`, the output field and any read from `allowed` share one quota evaluation for that build. The policy evaluation is shared too. A new build starts with its own cache.
 
-## Share a read and select the output
+## Replay the decision in another bag
 
-Continue in the same block. The total reads both the subtotal and shipping. Shipping also reads the subtotal, so both rules share one subtotal evaluation in this build.
-
-```ts
-const total = field<number, number>('total', async ctx => {
-  const [amount, fee] = await Promise.all([ctx.read(subtotal), ctx.read(shipping)]);
-  return { value: amount + fee, why: { rule: 'Subtotal plus shipping' } };
-});
-
-const totals = projector.project({ shipping: () => shipping, total: () => total });
-const receipt = await totals.select('total').build({ input: 80 });
-
-console.log(receipt.value); // { total: 85 }
-console.log(receipt.explain(['total'])?.nodes.filter(node => node.label === 'subtotal').length);
-// 1
-```
-
-`select` chooses which properties to return. Dependencies of those fields still run. Each new build starts with a fresh cache.
-
-## Explain why a field is absent
-
-Add `optionalField` to the import from `pojo-constructor` and continue in the same block. A receipt can omit the shipping message and still record why it was omitted.
+A support CLI installs the same feature and supplies readers backed by a recorded policy revision and usage snapshot. It passes the original tenant, day, and requested row count to `build`. The field rules stay in the module, so support can reproduce how the API reached its decision. Replay a historical decision with the same version of the rules as well as the original records.
 
 ```ts
-const shippingMessage = optionalField<number, string>('shippingMessage', async ctx => {
-  const fee = await ctx.read(shipping);
-  return fee === 0
-    ? { value: 'Free shipping', why: { reason: 'The shipping fee is zero' } }
-    : { omitted: true, why: { reason: 'Free shipping does not apply' } };
-});
-
-const messages = projector.project({ shippingMessage: () => shippingMessage });
-const messageResult = await messages.build({ input: 80 });
-
-console.log(messageResult.value); // {}
-const messageTrace = messageResult.explain(['shippingMessage']);
-console.log(messageTrace?.nodes[0]?.status); // omitted
-console.log(messageTrace?.nodes[0]?.why);    // { reason: 'Free shipping does not apply' }
-```
-
-## Keep the fields that succeeded
-
-Continue in the same block. If a tax lookup fails, `buildPartial` keeps the subtotal and reports the failure at the `tax` path.
-
-```ts
-const tax = field<number, number>('tax', () => {
-  throw new Error('Tax service unavailable');
-});
-
-const estimate = projector.project({ subtotal: () => subtotal, tax: () => tax });
-const partial = await estimate.buildPartial({ input: 80 });
-
-console.log(partial.value); // { subtotal: 80 }
-console.log(partial.failures.map(failure => failure.path)); // [['tax']]
-console.log(partial.explain(['tax'])?.nodes[0]?.status);     // failed
-```
-
-Use `build` when the caller needs all selected fields to succeed. It rejects with a `PojoBuildError` that carries the failure paths and original errors.
-
-## Share a feature across bags
-
-When your fields need services such as a policy reader, put the rules and their projection in a sealed DI Bag module. Each provider returns a field handle. A field that needs an application service captures its declared dependency and consults it when the field runs. Export the projection and let the host supply its clients. The same module can run in a server, CLI, or test bag.
-
-The [runnable settings feature](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/di-bag-settings.ts) exports a projection called `settings` and requires a `policy` reader. Install that feature and the shared runtime when composing the application:
-
-```ts
-const app = DiBag.createBuilder()
-  .withInstalledModules([pojoModule, settingsModule])
-  .withServices({ policy: () => policyReader })
+const support = DiBag.createBuilder()
+  .withInstalledModules([pojoModule, exportDecisionModule])
+  .withServices({
+    policyReader: () => recordedPolicyReader,
+    usageReader: () => recordedUsageReader,
+  })
   .buildContainer();
 
 try {
-  const result = await app.resolve('settings').select('canSend').build({ input: 'acme' });
-  // result.value contains only canSend. Its explanation includes the private budget field.
+  const replay = await support.resolve('exportDecision')
+    .select('allowed', 'remaining')
+    .build({ input: originalRequest });
+  console.log(replay.explain(['allowed']));
 } finally {
-  await app.close();
+  await support.close();
 }
 ```
 
-From a repository checkout, run `npm ci` and then `npm run example` to see the explicit-zero and default-zero explanations side by side.
-
-A projection resolved from a child bag sees that child’s service replacements. The host owns the bag and closes it after outstanding builds finish. Each build starts a fresh field cache. Its explanations can be read after the bag closes.
+The host closes its bag after outstanding builds finish. An explanation remains available after closure.
 
 ## Read the explanation
 
 A field supplies a plain JSON object in `why`. Record the source, revision, rule, or fallback reason where the code makes the decision. The runtime records each field read that actually happens. It can show that a rule consulted two fields, while the rule itself can explain which one it chose.
 
-- `result.explain(['shipping'])` returns a graph with `rootId` and `nodes`. Each node has a build-local ID, field label, status, and an ordered list of IDs in `reads`. Successful and intentionally omitted field outcomes carry their authored evidence. An unselected field can appear as a dependency inside a selected field’s explanation.
+- `result.explain(['allowed'])` returns a graph with `rootId` and `nodes`. Each node has a build-local ID, field label, status, and an ordered list of IDs in `reads`. Successful and intentionally omitted field outcomes carry their authored evidence. An unselected field can appear as a dependency inside a selected field’s explanation.
 - An unknown output path returns `undefined`. A selected optional field can be absent from `result.value` and still explain its omission. Returning `{ value: undefined, why }` creates an own property with that value.
 - A rule can return a nested projection with `ctx.build(projection, { input })`. An explanation for a nested path then leads to the inner field. For a plain record or array returned by one rule, nested own properties share that rule’s evidence. The build snapshots property names and links, including cycles, so later edits to the value leave the historical paths intact. Accessors, functions, class instances and objects that deny reflection are leaves.
 - The result holds a detached explanation. Looking up the same path again reuses the recorded evidence and performs no I/O. Raw input, private field values, and service references stay outside the explanation. Only put details you intend readers to see in `why`.
@@ -190,7 +149,7 @@ The second argument to `project` accepts `cacheKey(input)` and `concurrency`. By
 | Member | Behavior |
 | --- | --- |
 | `BuildResult.value` | The output object. An explicitly omitted optional field has no own property. |
-| `BuildResult.explain(path)` | Returns an `Explanation` for a path such as `['shipping']`, or `undefined` if the path has no recorded evaluation. |
+| `BuildResult.explain(path)` | Returns an `Explanation` for a path such as `['allowed']`, or `undefined` if the path has no recorded evaluation. |
 | `Explanation` | Contains `rootId` and the reachable `nodes`. Each `ProvenanceNode` has an `id`, `label`, `status`, ordered `reads`, and optional `why` evidence. |
 | `PartialBuildResult.failures` | Contains the failed output paths in selection order. Each `FieldFailure` gives the `path` and original `error`. Successful fields remain in `value`. |
 | `PojoBuildError` | A strict build rejects with this error when any selected field fails. Inspect its `failures` to find the underlying errors. |

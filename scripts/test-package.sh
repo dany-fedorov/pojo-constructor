@@ -45,6 +45,7 @@ awk '/^```text$/ { printing = 1; next } printing && /^```$/ { exit } printing' \
 test -s quickstart.ts
 test -s expected.jsonl
 sed "s|'../src/index.js'|'pojo-constructor'|" "$project_dir/examples/di-bag-settings.ts" > di-bag-settings.ts
+sed "s|'../src/index.js'|'pojo-constructor'|" "$project_dir/examples/export-decision-module.ts" > export-decision-module.ts
 cp "$project_dir/scripts/package-consumer-types.ts" .
 ./node_modules/.bin/tsc --strict --noEmit --target ES2022 --module Node16 --types node \
   quickstart.ts di-bag-settings.ts
