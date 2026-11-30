@@ -21,7 +21,7 @@ const { devDependencies } = require(process.argv[2]);
 require('node:fs').writeFileSync('package.json', JSON.stringify({
   name: 'pojo-quickstart-consumer',
   private: true,
-  dependencies: { 'di-bag': devDependencies['di-bag'] },
+  dependencies: { 'di-bag': process.env.DI_BAG_CONSUMER_VERSION || devDependencies['di-bag'] },
   devDependencies: {
     typescript: devDependencies.typescript,
     '@types/node': devDependencies['@types/node']

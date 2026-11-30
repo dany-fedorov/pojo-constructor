@@ -6,7 +6,7 @@ shift
 # Compile inside the project so the programs resolve the host's DI Bag installation.
 output_dir=$(mktemp -d "$PWD/.fixture-build.XXXXXX")
 trap 'rm -rf "$output_dir"' EXIT
-tsc -p tsconfig.json --noEmit false --rootDir . --outDir "$output_dir"
+node node_modules/typescript-native/bin/tsc -p tsconfig.json --noEmit false --rootDir . --outDir "$output_dir"
 
 if [ "$mode" = "example" ]; then
   case "${1:-settings}" in
