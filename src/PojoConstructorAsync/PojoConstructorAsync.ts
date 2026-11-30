@@ -1,9 +1,17 @@
-import type { PojoBuildArguments } from '../PojoConstructorSyncAndAsync/PojoBuildArguments';
+import {
+  mapFieldDecoratorOptions,
+  mapFieldDecoratorRequest,
+} from '../PojoConstructorSyncAndAsync/fieldDecoratorOptions';
+import {
+  toBuildRequest,
+  type PojoBuildArguments,
+  type PojoBuildRequestArguments,
+} from '../PojoConstructorSyncAndAsync/PojoBuildArguments';
 import { PojoConstructorSyncAndAsync } from '../PojoConstructorSyncAndAsync/PojoConstructorSyncAndAsync';
-import type { PojoConstructorAsyncOptions } from './PojoConstructorAsyncOptions';
+import type { PojoConstructorAsyncBoxedOptions } from './PojoConstructorAsyncOptions';
 import type { PojoConstructorAsyncProps } from './PojoConstructorAsyncProps';
 import { PojoConstructorAdapters } from '../PojoConstructorAdapters';
-import type { PojoHost } from '../PojoConstructorSyncAndAsync/PojoHost';
+import type { PojoBuildResult } from '../PojoConstructorSyncAndAsync/PojoHost';
 
 /**
  * Each field returns a promise for its boxed result.
@@ -13,61 +21,103 @@ import type { PojoHost } from '../PojoConstructorSyncAndAsync/PojoHost';
  * const ctor = new PojoConstructorAsyncBoxed<{ field: number }, number>({
  *   field: async input => ({ value: input + 2 }),
  * });
- * const result = await ctor.pojo(2);
+ * const result = await ctor.buildAsync({ input: 2 });
  * // result.value.field === 4
  * ```
  */
 export class PojoConstructorAsync<
   Pojo extends object,
-  CtorInput = undefined,
-  M = unknown,
+  Input = undefined,
+  Metadata = unknown,
 > {
+  private readonly adaptFields = PojoConstructorAdapters.props({
+    src: 'async',
+    dst: 'sync-and-async',
+  })<Pojo, Input, Metadata>;
+
+  /** @deprecated Use buildAsync. */
   public readonly pojoConstructor: PojoConstructorSyncAndAsync<
     Pojo,
-    CtorInput,
-    M
+    Input,
+    Metadata
   >;
 
   constructor(
-    public readonly props: PojoConstructorAsyncProps<Pojo, CtorInput, M>,
-    public readonly options?: PojoConstructorAsyncOptions<Pojo, CtorInput, M>,
+    public readonly fieldDefinitions: PojoConstructorAsyncProps<
+      Pojo,
+      Input,
+      Metadata
+    >,
+    public readonly options?: PojoConstructorAsyncBoxedOptions<
+      Pojo,
+      Input,
+      Metadata
+    >,
   ) {
-    this.pojoConstructor = new PojoConstructorSyncAndAsync<Pojo, CtorInput, M>(
-      PojoConstructorAdapters.props({ src: 'async', dst: 'sync-and-async' })<
-        Pojo,
-        CtorInput,
-        M
-      >(this.props),
-      this.options,
+    this.pojoConstructor = new PojoConstructorSyncAndAsync<
+      Pojo,
+      Input,
+      Metadata
+    >(
+      this.adaptFields(this.fieldDefinitions),
+      mapFieldDecoratorOptions(
+        this.options,
+        this.fieldDefinitions,
+        this.adaptFields,
+      ),
     );
   }
 
-  static new<Pojo extends object, CtorInput = undefined, M = unknown>(
-    props: PojoConstructorAsyncProps<Pojo, CtorInput, M>,
-    options?: PojoConstructorAsyncOptions<Pojo, CtorInput, M>,
-  ): PojoConstructorAsync<Pojo, CtorInput, M> {
-    return new PojoConstructorAsync<Pojo, CtorInput, M>(props, options);
+  /** @deprecated Use fieldDefinitions. */
+  readonly props = this.fieldDefinitions;
+
+  /** @deprecated Use the constructor with fields followed by options. */
+  static new<Pojo extends object, Input = undefined, Metadata = unknown>(
+    props: PojoConstructorAsyncProps<Pojo, Input, Metadata>,
+    options?: PojoConstructorAsyncBoxedOptions<Pojo, Input, Metadata>,
+  ): PojoConstructorAsync<Pojo, Input, Metadata> {
+    return new PojoConstructorAsync<Pojo, Input, Metadata>(props, options);
   }
 
-  static create<Pojo extends object, CtorInput = undefined, M = unknown>(
-    options: PojoConstructorAsyncOptions<Pojo, CtorInput, M> | null,
-    props: PojoConstructorAsyncProps<Pojo, CtorInput, M>,
-  ): PojoConstructorAsync<Pojo, CtorInput, M> {
-    const effectiveOptions = options === null ? {} : options;
-    return new PojoConstructorAsync<Pojo, CtorInput, M>(
+  /** @deprecated Use the constructor with fields followed by options. */
+  static create<Pojo extends object, Input = undefined, Metadata = unknown>(
+    options: PojoConstructorAsyncBoxedOptions<Pojo, Input, Metadata> | null,
+    props: PojoConstructorAsyncProps<Pojo, Input, Metadata>,
+  ): PojoConstructorAsync<Pojo, Input, Metadata> {
+    const effectiveOptions = options ?? undefined;
+    return new PojoConstructorAsync<Pojo, Input, Metadata>(
       props,
       effectiveOptions,
     );
   }
 
-  async pojo(
+  /** @deprecated Use buildAsync. */
+  pojo(
     ...args: PojoBuildArguments<
-      CtorInput,
-      PojoConstructorAsyncOptions<Pojo, CtorInput, M>
+      Input,
+      PojoConstructorAsyncBoxedOptions<Pojo, Input, Metadata>
     >
-  ): Promise<PojoHost<Pojo, M>> {
-    return this.pojoConstructor.pojo(...args).async!();
+  ) {
+    return this.buildAsync(...toBuildRequest(args));
+  }
+
+  async buildAsync(
+    ...args: PojoBuildRequestArguments<
+      Input,
+      PojoConstructorAsyncBoxedOptions<Pojo, Input, Metadata>
+    >
+  ): Promise<PojoBuildResult<Partial<Pojo>, Metadata>> {
+    return this.pojoConstructor
+      .prepareBuild(
+        ...mapFieldDecoratorRequest(
+          args,
+          this.fieldDefinitions,
+          this.adaptFields,
+        ),
+      )
+      .buildAsync();
   }
 }
 
+/** @deprecated Use PojoConstructorAsyncBoxed. */
 export const PCAS = PojoConstructorAsync;

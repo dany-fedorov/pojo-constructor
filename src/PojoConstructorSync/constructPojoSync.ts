@@ -1,46 +1,68 @@
-import type { PojoBuildArguments } from '../PojoConstructorSyncAndAsync/PojoBuildArguments';
+import { bindClassFieldResolvers } from '../PojoConstructorSyncAndAsync/getSortedKeysForPojoConstructorSyncAndAsyncProps';
+import {
+  toBuildRequest,
+  type PojoBuildArguments,
+  type PojoBuildRequestArguments,
+} from '../PojoConstructorSyncAndAsync/PojoBuildArguments';
 import type { PojoConstructorSyncProps } from './PojoConstructorSyncProps';
-import type { PojoConstructorSyncOptions } from './PojoConstructorSyncOptions';
+import type { PojoConstructorSyncBoxedOptions } from './PojoConstructorSyncOptions';
 import { PojoConstructorSync } from './PojoConstructorSync';
-import type { PojoHost } from '../PojoConstructorSyncAndAsync/PojoHost';
+import type { PojoBuildResult } from '../PojoConstructorSyncAndAsync/PojoHost';
 
-/**
- * Wrapper for {@link PojoConstructorSync}.
- */
+/** @deprecated Pass the field map or instance to new PojoConstructorSyncBoxed. */
 export function constructPojoFromInstanceSync<
   Pojo extends object,
-  CtorInput = undefined,
-  M = unknown,
+  Input = undefined,
+  Metadata = unknown,
 >(
-  ctorProps: PojoConstructorSyncProps<Pojo, CtorInput, M>,
+  ctorProps: PojoConstructorSyncProps<Pojo, Input, Metadata>,
   ...args: PojoBuildArguments<
-    CtorInput,
-    PojoConstructorSyncOptions<Pojo, CtorInput, M>
+    Input,
+    PojoConstructorSyncBoxedOptions<Pojo, Input, Metadata>
   >
-): PojoHost<Pojo, M> {
-  const ctor = new PojoConstructorSync<Pojo, CtorInput, M>(ctorProps);
-  return ctor.pojo(...args);
+): PojoBuildResult<Partial<Pojo>, Metadata> {
+  const ctor = new PojoConstructorSync<Pojo, Input, Metadata>(ctorProps);
+  return ctor.buildSync(...toBuildRequest(args));
 }
 
-/**
- * Wrapper for {@link constructPojoFromInstance}.<br>
- * Instantiates `CTorPropsSyncClass` passing `constructPojoInput` to constructor.
- */
+/** @deprecated Use {@link buildPojoFromClassSync}. */
 export function constructPojoSync<
   Pojo extends object,
-  CtorInput = undefined,
-  M = unknown,
+  Input = undefined,
+  Metadata = unknown,
 >(
   CTorPropsSyncClass: {
-    new (input: CtorInput): PojoConstructorSyncProps<Pojo, CtorInput, M>;
+    new (input: Input): PojoConstructorSyncProps<Pojo, Input, Metadata>;
   },
   ...args: PojoBuildArguments<
-    CtorInput,
-    PojoConstructorSyncOptions<Pojo, CtorInput, M>
+    Input,
+    PojoConstructorSyncBoxedOptions<Pojo, Input, Metadata>
   >
-): PojoHost<Pojo, M> {
-  return constructPojoFromInstanceSync<Pojo, CtorInput, M>(
-    new CTorPropsSyncClass(args[0] as CtorInput),
+): PojoBuildResult<Partial<Pojo>, Metadata> {
+  return constructPojoFromInstanceSync<Pojo, Input, Metadata>(
+    new CTorPropsSyncClass(args[0] as Input),
     ...args,
   );
+}
+
+/** Instantiates a boxed field class with the build input and runs the build. */
+export function buildPojoFromClassSync<
+  Output extends object,
+  Input = undefined,
+  Metadata = unknown,
+>(
+  FieldsClass: new (input: Input) => PojoConstructorSyncProps<
+    Output,
+    Input,
+    Metadata
+  >,
+  ...args: PojoBuildRequestArguments<
+    Input,
+    PojoConstructorSyncBoxedOptions<Output, Input, Metadata>
+  >
+): PojoBuildResult<Partial<Output>, Metadata> {
+  const instance = new FieldsClass(args[0]?.input as Input);
+  return new PojoConstructorSync<Output, Input, Metadata>(
+    bindClassFieldResolvers(instance),
+  ).buildSync(...args);
 }

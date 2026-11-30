@@ -1,33 +1,33 @@
 import { PojoConstructorCacheMapCannotGet } from './errors';
 
 export class PojoConstructorSyncAndAsyncCacheMap<T> {
-  private map: Map<any, any> = new Map();
+  private readonly entries = new Map<unknown, Map<unknown, T>>();
 
-  has(propName: any, inputCacheKey: any): boolean {
-    const hasProp = this.map.has(propName);
-    if (!hasProp) {
-      return false;
-    }
-    const inputsMap = this.map.get(propName) as Map<any, any>;
-    const hasInputCacheKey = inputsMap.has(inputCacheKey);
-    return hasInputCacheKey;
+  has(fieldName: unknown, inputKey: unknown): boolean {
+    return this.entries.get(fieldName)?.has(inputKey) ?? false;
   }
 
-  get(propName: any, inputCacheKey: any): T {
-    if (!this.has(propName, inputCacheKey)) {
-      throw new PojoConstructorCacheMapCannotGet(propName, inputCacheKey);
+  get(fieldName: unknown, inputKey: unknown): T {
+    const inputs = this.entries.get(fieldName);
+    if (!inputs?.has(inputKey)) {
+      throw new PojoConstructorCacheMapCannotGet(fieldName, inputKey);
     }
-    const inputsMap = this.map.get(propName) as Map<any, any>;
-    const v = inputsMap.get(inputCacheKey);
-    return v as T;
+    return inputs.get(inputKey) as T;
   }
 
-  set(propName: any, inputCacheKey: any, value: T): void {
-    const hasProp = this.map.has(propName);
-    if (!hasProp) {
-      this.map.set(propName, new Map());
+  set(fieldName: unknown, inputKey: unknown, value: T): void {
+    let inputs = this.entries.get(fieldName);
+    if (!inputs) {
+      inputs = new Map();
+      this.entries.set(fieldName, inputs);
     }
-    const inputsMap = this.map.get(propName);
-    inputsMap.set(inputCacheKey, value);
+    inputs.set(inputKey, value);
+  }
+
+  delete(fieldName: unknown, inputKey: unknown): void {
+    const inputs = this.entries.get(fieldName);
+    if (!inputs) return;
+    inputs.delete(inputKey);
+    if (!inputs.size) this.entries.delete(fieldName);
   }
 }

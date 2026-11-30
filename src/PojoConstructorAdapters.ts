@@ -1,8 +1,22 @@
+import { mapFieldDecoratorOptions } from './PojoConstructorSyncAndAsync/fieldDecoratorOptions';
+import {
+  attachSyncCapability,
+  readSyncCapability,
+  type LiftedCombinedField,
+} from './PojoConstructorSyncAndAsync/liftedSyncField';
+import {
+  PojoConstructorCannotAsyncResolveError,
+  PojoConstructorCannotSyncResolveError,
+} from './PojoConstructorSyncAndAsync/errors';
+import {
+  usesSyncFallback,
+  withSyncFallback,
+} from './PojoConstructorSyncAndAsync/syncFallback';
 import { declaredVariantNames } from './PojoConstructorSyncAndAsync/utils';
 import {
-  PojoConstructorSync as RawSync,
-  PojoConstructorAsync as RawAsync,
-  PojoConstructorSyncAndAsync as RawCombined,
+  PojoConstructorSyncPlain as RawSync,
+  PojoConstructorAsyncPlain as RawAsync,
+  PojoConstructorSyncAndAsyncPlain as RawCombined,
 } from './UnboxedConstructors';
 import type {
   PojoConstructorAsyncPropFn,
@@ -24,6 +38,8 @@ import type {
   PojoConstructorSyncAndAsyncPropFn,
   PojoConstructorSyncAndAsyncProps,
   PojoConstructorSyncAndAsyncProxy,
+  PojoConstructorSyncAndAsyncFieldReads,
+  PojoConstructorSyncAndAsyncUnboxedFieldReads,
   PojoConstructorSyncAndAsyncUnboxedPropFn,
   PojoConstructorSyncAndAsyncUnboxedProps,
   PojoConstructorSyncAndAsyncUnboxedProxy,
@@ -47,71 +63,130 @@ import {
 } from './PojoConstructorAsync/PojoConstructorAsyncHelpersHost';
 import {
   PojoConstructorSyncAndAsyncHelpersHost,
-  PojoConstructorSyncAndAsyncUnboxedHelpersHost,
+  createCombinedPlainFieldContext,
 } from './PojoConstructorSyncAndAsync/PojoConstructorSyncAndAsyncHelpersHost';
 import { PojoConstructorSync } from './PojoConstructorSync/PojoConstructorSync';
 import { PojoConstructorSyncAndAsync } from './PojoConstructorSyncAndAsync/PojoConstructorSyncAndAsync';
 import { PojoConstructorAsync } from './PojoConstructorAsync/PojoConstructorAsync';
 
-export type PojoConstructorAdapterSrc = PojoConstructorAdapterDst | 'plain';
-export type PojoConstructorAdapterDst =
-  | 'sync'
-  | 'sync-unboxed'
-  | 'async'
-  | 'async-unboxed'
-  | 'sync-and-async'
-  | 'sync-and-async-unboxed';
+const explicitFieldModes = {
+  'sync-boxed': 'sync',
+  'sync-plain': 'sync-unboxed',
+  'async-boxed': 'async',
+  'async-plain': 'async-unboxed',
+  'sync-and-async-boxed': 'sync-and-async',
+  'sync-and-async-plain': 'sync-and-async-unboxed',
+} as const;
 
-export function decoratePlainObject<T extends object>(
-  obj: T,
+/** A resolver's evaluation mode and result representation. */
+export type FieldAdapterMode = keyof typeof explicitFieldModes;
+type InternalFieldMode = (typeof explicitFieldModes)[FieldAdapterMode];
+type InternalSourceMode = InternalFieldMode | 'plain';
+export type PojoConstructorAdapterDst = FieldAdapterMode | InternalFieldMode;
+/** A field representation or a map of existing object values. */
+export type PojoConstructorAdapterSrc =
+  | PojoConstructorAdapterDst
+  | 'object-values'
+  | 'plain';
+
+type InternalMode<Mode extends PojoConstructorAdapterSrc> =
+  Mode extends 'object-values'
+    ? 'plain'
+    : Mode extends FieldAdapterMode
+    ? (typeof explicitFieldModes)[Mode]
+    : Mode;
+
+function internalMode<Mode extends PojoConstructorAdapterSrc>(
+  mode: Mode,
+): InternalMode<Mode> {
+  return (
+    mode === 'object-values'
+      ? 'plain'
+      : Object.prototype.hasOwnProperty.call(explicitFieldModes, mode)
+      ? explicitFieldModes[mode as FieldAdapterMode]
+      : mode
+  ) as InternalMode<Mode>;
+}
+
+export type DecoratedPlainObject<Source extends object, Method> = {
+  [Key in keyof Source]: Key extends string | number ? Method : Source[Key];
+};
+
+/** Returns a view that replaces string-keyed properties with the supplied methods. */
+export function decoratePlainObject<
+  Source extends object,
+  Method extends (...args: any[]) => unknown,
+>(
+  obj: Source,
   makeDecorator: (
-    target: T,
-    key: Extract<keyof T, string>,
-  ) => (...args: any[]) => unknown,
-): unknown {
+    target: Source,
+    key: Extract<keyof Source, string> | `${Extract<keyof Source, number>}`,
+  ) => Method,
+): DecoratedPlainObject<Source, Method> {
   return decorateProperties(obj, (target, key) =>
     isPropNameProxiable(key)
-      ? makeDecorator(target, key as Extract<keyof T, string>)
+      ? makeDecorator(target, key as Extract<keyof Source, string>)
       : Reflect.get(target, key),
-  );
+  ) as unknown as DecoratedPlainObject<Source, Method>;
 }
+
+type SyncOnlyMode = 'sync' | 'sync-unboxed' | 'sync-boxed' | 'sync-plain';
 
 type Destination<
   S extends PojoConstructorAdapterSrc,
   D extends PojoConstructorAdapterDst,
-> = S extends 'async' | 'async-unboxed'
-  ? Exclude<D, 'sync' | 'sync-unboxed'>
-  : D;
+> = InternalMode<S> extends 'async' | 'async-unboxed'
+  ? InternalMode<Exclude<D, SyncOnlyMode>>
+  : InternalMode<D>;
 
-type PlainExtras<P extends object, M> = Omit<
-  PojoConstructorResult<P, M>,
+/** Async-only sources cannot be adapted to a synchronous destination. */
+export type AdapterConfiguration<
+  Source extends PojoConstructorAdapterSrc,
+  DestinationMode extends PojoConstructorAdapterDst,
+> = {
+  src: Source;
+  dst: DestinationMode &
+    (Extract<InternalMode<Source>, 'async' | 'async-unboxed'> extends never
+      ? PojoConstructorAdapterDst
+      : Exclude<PojoConstructorAdapterDst, SyncOnlyMode>);
+};
+
+function internalConfiguration(config: {
+  src: PojoConstructorAdapterSrc;
+  dst: PojoConstructorAdapterDst;
+}) {
+  return { src: internalMode(config.src), dst: internalMode(config.dst) };
+}
+
+type PlainExtras<P extends object, Metadata> = Omit<
+  PojoConstructorResult<P, Metadata>,
   'value'
 >;
 
-type ProxyByMode<P extends object, I, M> = {
-  'sync': PojoConstructorSyncProxy<P, I, M>;
+type ProxyByMode<P extends object, I, Metadata> = {
+  'sync': PojoConstructorSyncProxy<P, I, Metadata>;
   'sync-unboxed': PojoConstructorSyncUnboxedProxy<P, I>;
-  'async': PojoConstructorAsyncProxy<P, I, M>;
+  'async': PojoConstructorAsyncProxy<P, I, Metadata>;
   'async-unboxed': PojoConstructorAsyncUnboxedProxy<P, I>;
-  'sync-and-async': PojoConstructorSyncAndAsyncProxy<P, I, M>;
+  'sync-and-async': PojoConstructorSyncAndAsyncProxy<P, I, Metadata>;
   'sync-and-async-unboxed': PojoConstructorSyncAndAsyncUnboxedProxy<P, I>;
 };
 
-type PropsByMode<P extends object, I, M> = {
-  'sync': PojoConstructorSyncProps<P, I, M>;
+type PropsByMode<P extends object, I, Metadata> = {
+  'sync': PojoConstructorSyncProps<P, I, Metadata>;
   'sync-unboxed': PojoConstructorSyncUnboxedProps<P, I>;
-  'async': PojoConstructorAsyncProps<P, I, M>;
+  'async': PojoConstructorAsyncProps<P, I, Metadata>;
   'async-unboxed': PojoConstructorAsyncUnboxedProps<P, I>;
-  'sync-and-async': PojoConstructorSyncAndAsyncProps<P, I, M>;
+  'sync-and-async': PojoConstructorSyncAndAsyncProps<P, I, Metadata>;
   'sync-and-async-unboxed': PojoConstructorSyncAndAsyncUnboxedProps<P, I>;
 };
 
-type PropFnByMode<P extends object, K extends keyof P, I, M> = {
-  'sync': PojoConstructorSyncPropFn<P, P[K], I, M>;
+type PropFnByMode<P extends object, K extends keyof P, I, Metadata> = {
+  'sync': PojoConstructorSyncPropFn<P, P[K], I, Metadata>;
   'sync-unboxed': PojoConstructorSyncUnboxedPropFn<P, P[K], I>;
-  'async': PojoConstructorAsyncPropFn<P, P[K], I, M>;
+  'async': PojoConstructorAsyncPropFn<P, P[K], I, Metadata>;
   'async-unboxed': PojoConstructorAsyncUnboxedPropFn<P, P[K], I>;
-  'sync-and-async': PojoConstructorSyncAndAsyncPropFn<P, P[K], I, M>;
+  'sync-and-async': PojoConstructorSyncAndAsyncPropFn<P, P[K], I, Metadata>;
   'sync-and-async-unboxed': PojoConstructorSyncAndAsyncUnboxedPropFn<
     P,
     P[K],
@@ -119,94 +194,153 @@ type PropFnByMode<P extends object, K extends keyof P, I, M> = {
   >;
 };
 
-type ConstructorByMode<P extends object, I, M> = {
-  'sync': PojoConstructorSync<P, I, M>;
-  'async': PojoConstructorAsync<P, I, M>;
-  'sync-and-async': PojoConstructorSyncAndAsync<P, I, M>;
+type ConstructorByMode<P extends object, I, Metadata> = {
+  'sync': PojoConstructorSync<P, I, Metadata>;
+  'async': PojoConstructorAsync<P, I, Metadata>;
+  'sync-and-async': PojoConstructorSyncAndAsync<P, I, Metadata>;
   'sync-unboxed': RawSync<P, I>;
   'async-unboxed': RawAsync<P, I>;
   'sync-and-async-unboxed': RawCombined<P, I>;
 };
 
+type AsyncReadAcquisitions<Reads> = {
+  [Key in keyof Reads]: Reads[Key] extends (...args: infer Args) => infer Result
+    ? (...args: Args) => { async: () => Result; sync?: never }
+    : Reads[Key];
+};
+
+type AdaptedReadMap<
+  Source extends PojoConstructorAdapterSrc,
+  Target extends PojoConstructorAdapterDst,
+  P extends object,
+  I,
+  Metadata,
+> = Destination<Source, Target> extends 'sync-and-async'
+  ? InternalMode<Source> extends 'plain' | 'sync' | 'sync-unboxed'
+    ? PojoConstructorSyncAndAsyncFieldReads<P, I, Metadata>
+    : InternalMode<Source> extends 'async' | 'async-unboxed'
+    ? AsyncReadAcquisitions<PojoConstructorAsyncProxy<P, I, Metadata>>
+    : ProxyByMode<P, I, Metadata>[Destination<Source, Target>]
+  : Destination<Source, Target> extends 'sync-and-async-unboxed'
+  ? InternalMode<Source> extends 'plain' | 'sync' | 'sync-unboxed'
+    ? PojoConstructorSyncAndAsyncUnboxedFieldReads<P, I>
+    : InternalMode<Source> extends 'async' | 'async-unboxed'
+    ? AsyncReadAcquisitions<PojoConstructorAsyncUnboxedProxy<P, I>>
+    : ProxyByMode<P, I, Metadata>[Destination<Source, Target>]
+  : ProxyByMode<P, I, Metadata>[Destination<Source, Target>];
+
 export type ProxyAdapterFunction<
   S extends PojoConstructorAdapterSrc,
   D extends PojoConstructorAdapterDst,
-> = S extends 'plain'
-  ? <P extends object, I = undefined, M = unknown>(
+> = S extends 'plain' | 'object-values'
+  ? <P extends object, I = undefined, Metadata = unknown>(
       value: P,
-      extra?: PlainExtras<P, M>,
-    ) => ProxyByMode<P, I, M>[Destination<S, D>]
-  : <P extends object, I = undefined, M = unknown>(
-      source: ProxyByMode<P, I, M>[Extract<S, PojoConstructorAdapterDst>],
-    ) => ProxyByMode<P, I, M>[Destination<S, D>];
+      extra?: PlainExtras<P, Metadata>,
+    ) => AdaptedReadMap<S, D, P, I, Metadata>
+  : <P extends object, I = undefined, Metadata = unknown>(
+      source: ProxyByMode<P, I, Metadata>[Extract<
+        InternalMode<S>,
+        InternalFieldMode
+      >],
+    ) => AdaptedReadMap<S, D, P, I, Metadata>;
 
 export type PropsAdapterFunction<
   S extends PojoConstructorAdapterSrc,
   D extends PojoConstructorAdapterDst,
-> = S extends 'plain'
-  ? <P extends object, I = undefined, M = unknown>(
+> = S extends 'plain' | 'object-values'
+  ? <P extends object, I = undefined, Metadata = unknown>(
       value: P,
-      extra?: PlainExtras<P, M>,
-    ) => PropsByMode<P, I, M>[Destination<S, D>]
-  : <P extends object, I = undefined, M = unknown>(
-      source: PropsByMode<P, I, M>[Extract<S, PojoConstructorAdapterDst>],
-    ) => PropsByMode<P, I, M>[Destination<S, D>];
+      extra?: PlainExtras<P, Metadata>,
+    ) => PropsByMode<P, I, Metadata>[Destination<S, D>]
+  : <P extends object, I = undefined, Metadata = unknown>(
+      source: PropsByMode<P, I, Metadata>[Extract<
+        InternalMode<S>,
+        InternalFieldMode
+      >],
+    ) => PropsByMode<P, I, Metadata>[Destination<S, D>];
+
+type SchemaPropAdapterFunction<
+  S extends PojoConstructorAdapterSrc,
+  D extends PojoConstructorAdapterDst,
+> = <P extends object, K extends keyof P, I = undefined, Metadata = unknown>(
+  key: K,
+  field: S extends 'plain' | 'object-values'
+    ? P[K]
+    : PropFnByMode<P, K, I, Metadata>[Extract<
+        InternalMode<S>,
+        InternalFieldMode
+      >],
+  extra?: S extends 'plain' | 'object-values'
+    ? Omit<PojoConstructorPropMethodResult<P[K], Metadata>, 'value'>
+    : never,
+) => PropFnByMode<P, K, I, Metadata>[Destination<S, D>];
 
 export type PropAdapterFunction<
   S extends PojoConstructorAdapterSrc,
   D extends PojoConstructorAdapterDst,
-> = <P extends object, K extends keyof P, I = undefined, M = unknown>(
-  key: K,
-  field: S extends 'plain'
-    ? P[K]
-    : PropFnByMode<P, K, I, M>[Extract<S, PojoConstructorAdapterDst>],
-  extra?: S extends 'plain'
-    ? Omit<PojoConstructorPropMethodResult<P[K], M>, 'value'>
-    : never,
-) => PropFnByMode<P, K, I, M>[Destination<S, D>];
+> = S extends 'plain' | 'object-values'
+  ? SchemaPropAdapterFunction<S, D> &
+      (<K extends string, Value, Metadata = unknown>(
+        key: K,
+        value: Value,
+        extra?: Omit<PojoConstructorPropMethodResult<Value, Metadata>, 'value'>,
+      ) => PropFnByMode<
+        Record<K, Value>,
+        K,
+        undefined,
+        Metadata
+      >[InternalMode<D>])
+  : SchemaPropAdapterFunction<S, D>;
 
 export type PojoConstructorAdapterFunction<
   S extends PojoConstructorAdapterSrc,
   D extends PojoConstructorAdapterDst,
-> = S extends 'plain'
-  ? <P extends object, I = undefined, M = unknown>(
+> = S extends 'plain' | 'object-values'
+  ? <P extends object, I = undefined, Metadata = unknown>(
       value: P,
-      extra?: PlainExtras<P, M>,
-    ) => ConstructorByMode<P, I, M>[Destination<S, D>]
-  : S extends 'sync'
-  ? <P extends object, I = undefined, M = unknown>(
-      source: PojoConstructorSync<P, I, M>,
-    ) => ConstructorByMode<P, I, M>[Destination<S, D>]
-  : S extends 'async'
-  ? <P extends object, I = undefined, M = unknown>(
-      source: PojoConstructorAsync<P, I, M>,
-    ) => ConstructorByMode<P, I, M>[Destination<S, D>]
-  : S extends 'sync-and-async'
-  ? <P extends object, I = undefined, M = unknown>(
-      source: PojoConstructorSyncAndAsync<P, I, M>,
-    ) => ConstructorByMode<P, I, M>[Destination<S, D>]
-  : S extends 'sync-unboxed'
+      extra?: PlainExtras<P, Metadata>,
+    ) => ConstructorByMode<P, I, Metadata>[Destination<S, D>]
+  : InternalMode<S> extends 'sync'
+  ? <P extends object, I = undefined, Metadata = unknown>(
+      source: PojoConstructorSync<P, I, Metadata>,
+    ) => ConstructorByMode<P, I, Metadata>[Destination<S, D>]
+  : InternalMode<S> extends 'async'
+  ? <P extends object, I = undefined, Metadata = unknown>(
+      source: PojoConstructorAsync<P, I, Metadata>,
+    ) => ConstructorByMode<P, I, Metadata>[Destination<S, D>]
+  : InternalMode<S> extends 'sync-and-async'
+  ? <P extends object, I = undefined, Metadata = unknown>(
+      source: PojoConstructorSyncAndAsync<P, I, Metadata>,
+    ) => ConstructorByMode<P, I, Metadata>[Destination<S, D>]
+  : InternalMode<S> extends 'sync-unboxed'
   ? <P extends object, I = undefined>(
       source: RawSync<P, I>,
-    ) => ConstructorByMode<P, I, unknown>[D]
-  : S extends 'async-unboxed'
+    ) => ConstructorByMode<P, I, unknown>[InternalMode<D>]
+  : InternalMode<S> extends 'async-unboxed'
   ? <P extends object, I = undefined>(
       source: RawAsync<P, I>,
     ) => ConstructorByMode<P, I, unknown>[Destination<S, D>]
-  : S extends 'sync-and-async-unboxed'
+  : InternalMode<S> extends 'sync-and-async-unboxed'
   ? <P extends object, I = undefined>(
       source: RawCombined<P, I>,
-    ) => ConstructorByMode<P, I, unknown>[D]
+    ) => ConstructorByMode<P, I, unknown>[InternalMode<D>]
   : never;
 
 function mapCombined<S, D>(
   source: PojoSyncOrAsyncResult<S>,
   convert: (value: S) => D,
 ): PojoSyncOrAsyncResult<D> {
-  const sync = source.sync && (() => convert(source.sync!()));
-  const async = source.async
-    ? async () => convert(await source.async!())
-    : async () => sync!();
+  const sync =
+    typeof source.sync === 'function'
+      ? () => convert(source.sync!())
+      : undefined;
+  if (
+    sync &&
+    (typeof source.async !== 'function' || usesSyncFallback in source)
+  ) {
+    return withSyncFallback(sync);
+  }
+  const async = async () => convert(await source.async!());
   return sync ? { sync, async } : { async };
 }
 
@@ -216,33 +350,47 @@ function plainField(
   key: PropertyKey,
 ) {
   const field: PojoConstructorPropMethodResult<unknown> = {};
-  if (key in source) field.value = Reflect.get(source, key);
-  if (metadata && key in metadata) field.metadata = Reflect.get(metadata, key);
+  if (Object.prototype.hasOwnProperty.call(source, key))
+    field.value = Reflect.get(source, key);
+  if (metadata && Object.prototype.hasOwnProperty.call(metadata, key))
+    field.metadata = Reflect.get(metadata, key);
   return field;
 }
 
 // Extra keys may exist only in the metadata or in one alternative object.
 // Use a separate proxy target so frozen input objects can also be adapted.
-function plainProperties<P extends object, M>(
+function plainProperties<P extends object, Metadata>(
   value: P,
-  extra?: PlainExtras<P, M>,
+  extra?: PlainExtras<P, Metadata>,
 ) {
   const variants = Object.entries(extra?.variants ?? {});
+  const extraChannels = () => [
+    extra?.metadata,
+    ...variants.flatMap(([, variant]) => [variant.value, variant.metadata]),
+  ];
+  const isVisible = (key: PropertyKey) =>
+    Object.prototype.hasOwnProperty.call(value, key) ||
+    (typeof key === 'string' &&
+      extraChannels().some(
+        (channel) =>
+          channel && Object.prototype.propertyIsEnumerable.call(channel, key),
+      ));
+
   return new Proxy(Object.create(null), {
     getPrototypeOf: () => Object.getPrototypeOf(value),
     ownKeys() {
       return Array.from(
         new Set([
           ...Reflect.ownKeys(value),
-          ...Object.keys(extra?.metadata ?? {}),
-          ...variants.flatMap(([, v]) => [
-            ...Object.keys(v.value),
-            ...Object.keys(v.metadata ?? {}),
-          ]),
+          ...extraChannels().flatMap((channel) => Object.keys(channel ?? {})),
         ]),
       );
     },
+    has(_, key) {
+      return isVisible(key);
+    },
     getOwnPropertyDescriptor(_, key) {
+      if (!isVisible(key)) return undefined;
       return {
         configurable: true,
         enumerable:
@@ -251,6 +399,7 @@ function plainProperties<P extends object, M>(
     },
     get(_, key) {
       if (key === declaredVariantNames) return variants.map(([name]) => name);
+      if (!isVisible(key)) return undefined;
       if (typeof key !== 'string') return Reflect.get(value, key);
       return () => {
         const field = plainField(value, extra?.metadata, key);
@@ -268,8 +417,8 @@ function plainProperties<P extends object, M>(
 }
 
 function pojoConstructorAdapt<
-  SrcType extends PojoConstructorAdapterSrc,
-  DstType extends PojoConstructorAdapterDst,
+  SrcType extends InternalSourceMode,
+  DstType extends InternalFieldMode,
 >(
   src: SrcType,
   dst: DstType,
@@ -290,6 +439,27 @@ function pojoConstructorAdapt<
     const adaptedArgs = argumentsDecorator(src, destination, target, args);
     // Nested this.field() calls use uncached reads in the source field's mode.
     return Reflect.apply(target[key], adaptedArgs[1].proxy, adaptedArgs);
+  }
+
+  function readCombinedSync(target: object, key: string, args: any[]) {
+    const source = invokeField(target, key, args);
+    if (typeof source?.sync === 'function') return source.sync();
+    throw new PojoConstructorCannotSyncResolveError(
+      'Field adapter',
+      key,
+      source,
+    );
+  }
+
+  async function readCombinedAsync(target: object, key: string, args: any[]) {
+    const source = invokeField(target, key, args);
+    if (typeof source?.async === 'function') return source.async();
+    if (typeof source?.sync === 'function') return source.sync();
+    throw new PojoConstructorCannotAsyncResolveError(
+      'Field adapter',
+      key,
+      source,
+    );
   }
 
   switch (src) {
@@ -360,11 +530,7 @@ function pojoConstructorAdapt<
                     return invokeField(target, key, rest);
                   }
 
-                  async function async() {
-                    return sync();
-                  }
-
-                  return { sync, async };
+                  return withSyncFallback(sync);
                 };
               },
             );
@@ -386,11 +552,7 @@ function pojoConstructorAdapt<
                     return res.value;
                   }
 
-                  async function async() {
-                    return sync();
-                  }
-
-                  return { sync, async };
+                  return withSyncFallback(sync);
                 };
               },
             );
@@ -538,7 +700,7 @@ function pojoConstructorAdapt<
                 return function PojoConstructorAdapters_syncAndAsync2Sync_decoratorFn(
                   ...rest
                 ) {
-                  return invokeField(target, key, rest).sync();
+                  return readCombinedSync(target, key, rest);
                 };
               },
             );
@@ -552,7 +714,7 @@ function pojoConstructorAdapt<
                 return function PojoConstructorAdapters_syncAndAsync2SyncUnboxed_decoratorFn(
                   ...rest
                 ) {
-                  const res = invokeField(target, key, rest).sync();
+                  const res = readCombinedSync(target, key, rest);
                   if (!res || typeof res !== 'object' || !('value' in res)) {
                     return undefined;
                   }
@@ -570,14 +732,7 @@ function pojoConstructorAdapt<
                 return async function PojoConstructorAdapters_syncAndAsync2Async_decoratorFn(
                   ...rest
                 ) {
-                  const res = invokeField(target, key, rest);
-                  if ('async' in res) {
-                    return res.async();
-                  } else if ('sync' in res) {
-                    return res.sync();
-                  } else {
-                    throw new Error('Could not get not sync nor async');
-                  }
+                  return readCombinedAsync(target, key, rest);
                 };
               },
             );
@@ -591,15 +746,7 @@ function pojoConstructorAdapt<
                 return async function PojoConstructorAdapters_syncAndAsync2AsyncUnboxed_decoratorFn(
                   ...rest
                 ) {
-                  const res = invokeField(target, key, rest);
-                  let res2;
-                  if ('async' in res) {
-                    res2 = await res.async();
-                  } else if ('sync' in res) {
-                    res2 = res.sync();
-                  } else {
-                    throw new Error('Could not get not sync nor async');
-                  }
+                  const res2 = await readCombinedAsync(target, key, rest);
                   if (!res2 || typeof res2 !== 'object' || !('value' in res2)) {
                     return undefined;
                   }
@@ -678,8 +825,8 @@ function pojoConstructorAdapt<
 }
 
 function pojoConstructorPropsAdaptProcessArgs<
-  SrcType extends PojoConstructorAdapterSrc,
-  DstType extends PojoConstructorAdapterDst,
+  SrcType extends InternalSourceMode,
+  DstType extends InternalFieldMode,
 >(src: SrcType, dst: DstType, srcInstance: any, args: any[]) {
   if (src === 'plain') return args;
   const [input, helpersHost] = args;
@@ -736,12 +883,13 @@ function pojoConstructorPropsAdaptProcessArgs<
     case 'sync-and-async-unboxed':
       return [
         input,
-        new PojoConstructorSyncAndAsyncUnboxedHelpersHost<any, any>(
-          srcInstance,
-          key,
-          cache,
-          proxy,
-        ),
+        createCombinedPlainFieldContext<any, any>({
+          fieldDefinitions: srcInstance,
+          fieldName: key,
+          resolveCached: cache,
+          resolveUncached: proxy,
+          buildName: name,
+        }),
       ];
     default:
       return [
@@ -760,12 +908,7 @@ function pojoConstructorPropsAdaptProcessArgs<
 // A promise-returning facade over a sync field still has a synchronous
 // implementation. Retain it per method so separately composed fields can
 // synchronously read each other through the combined constructor's cache.
-type CombinedField = (
-  ...args: any[]
-) => PojoSyncOrAsyncResult<PojoConstructorPropMethodResult<unknown>>;
-const syncImplementations = new WeakMap<Function, CombinedField>();
-
-function withoutFieldMetadata(field: CombinedField): CombinedField {
+function withoutFieldMetadata(field: LiftedCombinedField): LiftedCombinedField {
   return function (this: unknown, ...args) {
     return mapCombined(field.apply(this, args), (result) =>
       result.value === undefined ? {} : { value: result.value },
@@ -773,103 +916,130 @@ function withoutFieldMetadata(field: CombinedField): CombinedField {
   };
 }
 
+function createDefinitionAdapter<
+  SrcType extends PojoConstructorAdapterSrc,
+  DstType extends PojoConstructorAdapterDst,
+>(
+  config: AdapterConfiguration<SrcType, DstType>,
+  adaptArguments = pojoConstructorPropsAdaptProcessArgs,
+): PropsAdapterFunction<SrcType, DstType> {
+  const cfg = internalConfiguration(config);
+  if (
+    (cfg.src === 'sync' || cfg.src === 'sync-unboxed') &&
+    (cfg.dst === 'async' || cfg.dst === 'async-unboxed')
+  ) {
+    const syncAndAsyncPropsAdapter = pojoConstructorAdapt(
+      cfg.src,
+      'sync-and-async',
+      adaptArguments,
+    );
+    const fromCombined = pojoConstructorAdapt(
+      'sync-and-async',
+      cfg.dst,
+      adaptArguments,
+    );
+    return ((source: object) => {
+      const combined = syncAndAsyncPropsAdapter(source);
+      const adapted = fromCombined(combined);
+      return decoratePojoConstructorMethods(adapted, (_, key, method) => {
+        const syncField = combined[key];
+        const plain = cfg.dst === 'async-unboxed';
+        return attachSyncCapability(method, {
+          field: plain ? withoutFieldMetadata(syncField) : syncField,
+          plain,
+          sharesAsyncResult: true,
+        });
+      });
+    }) as PropsAdapterFunction<SrcType, DstType>;
+  }
+  const adapt = pojoConstructorAdapt(cfg.src, cfg.dst, adaptArguments);
+  if (
+    (cfg.src === 'async' || cfg.src === 'async-unboxed') &&
+    (cfg.src as string) !== cfg.dst
+  ) {
+    return ((source: any) => {
+      const adapted = adapt(source);
+      const boxedAsync =
+        cfg.dst === 'sync-and-async-unboxed'
+          ? pojoConstructorAdapt(
+              cfg.src,
+              'sync-and-async',
+              adaptArguments,
+            )(source)
+          : adapted;
+      return decoratePojoConstructorMethods(adapted, (_, key, method) => {
+        const lift = readSyncCapability(source[key]);
+        if (!lift) return method;
+
+        if (
+          cfg.dst === 'sync-and-async' ||
+          cfg.dst === 'sync-and-async-unboxed'
+        ) {
+          const field: LiftedCombinedField = lift.sharesAsyncResult
+            ? lift.field
+            : function (this: unknown, ...args) {
+                const originalAsync = boxedAsync[key];
+                return {
+                  sync: () => lift.field.apply(this, args).sync!(),
+                  async: () => originalAsync.apply(this, args).async(),
+                };
+              };
+          if (cfg.dst === 'sync-and-async') {
+            if (lift.sharesAsyncResult) syncBackedFields.add(field);
+            return field;
+          }
+          return pojoConstructorAdapt(
+            'sync-and-async',
+            cfg.dst,
+            adaptArguments,
+          )({ [key]: field })[key];
+        }
+
+        const plain = cfg.dst === 'async-unboxed';
+        return attachSyncCapability(method, {
+          ...lift,
+          field: plain ? withoutFieldMetadata(lift.field) : lift.field,
+          plain,
+        });
+      });
+    }) as PropsAdapterFunction<SrcType, DstType>;
+  }
+  return adapt as PropsAdapterFunction<SrcType, DstType>;
+}
+
 export class PojoConstructorAdapters {
+  /** @deprecated Use {@link createFieldReadsAdapter}. */
   static proxy<
     SrcType extends PojoConstructorAdapterSrc,
     DstType extends PojoConstructorAdapterDst,
-  >(cfg: {
-    src: SrcType;
-    dst: DstType;
-  }): ProxyAdapterFunction<SrcType, DstType> {
+  >(
+    config: AdapterConfiguration<SrcType, DstType>,
+  ): ProxyAdapterFunction<SrcType, DstType> {
+    const cfg = internalConfiguration(config);
     return pojoConstructorAdapt(cfg.src, cfg.dst) as ProxyAdapterFunction<
       SrcType,
       DstType
     >;
   }
 
+  /** @deprecated Use {@link createFieldDefinitionsAdapter}. */
   static props<
     SrcType extends PojoConstructorAdapterSrc,
     DstType extends PojoConstructorAdapterDst,
-  >(cfg: {
-    src: SrcType;
-    dst: DstType;
-  }): PropsAdapterFunction<SrcType, DstType> {
-    if (
-      (cfg.src === 'sync' || cfg.src === 'sync-unboxed') &&
-      (cfg.dst === 'async' || cfg.dst === 'async-unboxed')
-    ) {
-      const syncAndAsyncPropsAdapter = pojoConstructorAdapt(
-        cfg.src,
-        'sync-and-async',
-        pojoConstructorPropsAdaptProcessArgs,
-      );
-      const fromCombined = pojoConstructorAdapt(
-        'sync-and-async',
-        cfg.dst,
-        pojoConstructorPropsAdaptProcessArgs,
-      );
-      return ((source: object) => {
-        const combined = syncAndAsyncPropsAdapter(source);
-        const adapted = fromCombined(combined);
-        return decoratePojoConstructorMethods(adapted, (_, key) => {
-          const method = adapted[key];
-          const syncField = combined[key];
-          syncImplementations.set(
-            method,
-            cfg.dst === 'async-unboxed'
-              ? withoutFieldMetadata(syncField)
-              : syncField,
-          );
-          return method;
-        });
-      }) as PropsAdapterFunction<SrcType, DstType>;
-    }
-    const adapt = pojoConstructorAdapt(
-      cfg.src,
-      cfg.dst,
-      pojoConstructorPropsAdaptProcessArgs,
-    );
-    if (
-      (cfg.src === 'async' || cfg.src === 'async-unboxed') &&
-      (cfg.src as string) !== cfg.dst
-    ) {
-      return ((source: any) => {
-        const adapted = adapt(source);
-        return decoratePojoConstructorMethods(adapted, (_, key) => {
-          const original = syncImplementations.get(source[key]);
-          if (original && cfg.dst === 'sync-and-async') {
-            syncBackedFields.add(original);
-            return original;
-          }
-          if (original && cfg.dst === 'sync-and-async-unboxed') {
-            return pojoConstructorAdapt(
-              'sync-and-async',
-              cfg.dst,
-              pojoConstructorPropsAdaptProcessArgs,
-            )({ [key]: original })[key];
-          }
-          const method = adapted[key];
-          if (original)
-            syncImplementations.set(
-              method,
-              cfg.dst === 'async-unboxed'
-                ? withoutFieldMetadata(original)
-                : original,
-            );
-          return method;
-        });
-      }) as PropsAdapterFunction<SrcType, DstType>;
-    }
-    return adapt as PropsAdapterFunction<SrcType, DstType>;
+  >(
+    config: AdapterConfiguration<SrcType, DstType>,
+  ): PropsAdapterFunction<SrcType, DstType> {
+    return createDefinitionAdapter(config);
   }
 
+  /** @deprecated Use {@link createConstructorAdapter}. */
   static pojoConstructor<
     SrcType extends PojoConstructorAdapterSrc,
     DstType extends PojoConstructorAdapterDst,
-  >(cfg: {
-    src: SrcType;
-    dst: DstType;
-  }): PojoConstructorAdapterFunction<SrcType, DstType> {
+  >(
+    config: AdapterConfiguration<SrcType, DstType>,
+  ): PojoConstructorAdapterFunction<SrcType, DstType> {
+    const cfg = internalConfiguration(config);
     if ((cfg.src as string) === cfg.dst) {
       return ((source: unknown) => source) as PojoConstructorAdapterFunction<
         SrcType,
@@ -882,7 +1052,7 @@ export class PojoConstructorAdapters {
     ) {
       throw new Error('Cannot adapt async to sync');
     }
-    const adapt = PojoConstructorAdapters.props(cfg) as (
+    const adapt = PojoConstructorAdapters.props<SrcType, DstType>(config) as (
       source: object,
       extra?: object,
     ) => any;
@@ -896,22 +1066,33 @@ export class PojoConstructorAdapters {
     };
     const Constructor: new (props: any, options?: any) => object =
       constructors[cfg.dst];
-    return ((source: any, extra?: object) =>
-      cfg.src === 'plain'
-        ? new Constructor(adapt(source, extra))
-        : new Constructor(
-            adapt(source.props),
-            source.options,
-          )) as PojoConstructorAdapterFunction<SrcType, DstType>;
+    return ((source: any, extra?: object) => {
+      if (cfg.src === 'plain') return new Constructor(adapt(source, extra));
+      const fields = source.fieldDefinitions ?? source.props;
+      const options = mapFieldDecoratorOptions(source.options, fields, adapt);
+      const liftSyncPolicy =
+        (cfg.src === 'sync' || cfg.src === 'sync-unboxed') &&
+        cfg.dst !== 'sync' &&
+        cfg.dst !== 'sync-unboxed' &&
+        options?.['onFieldErrorSync'] &&
+        !options['onFieldErrorAsync'];
+      return new Constructor(
+        adapt(fields),
+        liftSyncPolicy
+          ? { ...options, onFieldErrorAsync: options['onFieldErrorSync'] }
+          : options,
+      );
+    }) as PojoConstructorAdapterFunction<SrcType, DstType>;
   }
 
+  /** @deprecated Use {@link createFieldResolverAdapter}. */
   static prop<
     SrcType extends PojoConstructorAdapterSrc,
     DstType extends PojoConstructorAdapterDst,
-  >(cfg: {
-    src: SrcType;
-    dst: DstType;
-  }): PropAdapterFunction<SrcType, DstType> {
+  >(
+    config: AdapterConfiguration<SrcType, DstType>,
+  ): PropAdapterFunction<SrcType, DstType> {
+    const cfg = internalConfiguration(config);
     return function (key: string, srcFn: any, extra?: object) {
       if (cfg.src === 'plain') {
         const fromSync = pojoConstructorAdapt(
@@ -921,10 +1102,52 @@ export class PojoConstructorAdapters {
         );
         return fromSync({ [key]: () => ({ value: srcFn, ...extra }) })[key];
       }
-      const adapter = PojoConstructorAdapters.props(cfg) as (
-        source: object,
-      ) => any;
+      const adapter = createDefinitionAdapter(
+        config,
+        (src, dst, source, args) => {
+          const helpers = args[1];
+          const graph = helpers.fieldDefinitions ?? helpers.target;
+          if (graph === undefined || src === 'plain') {
+            return pojoConstructorPropsAdaptProcessArgs(src, dst, source, args);
+          }
+          const definitions = pojoConstructorAdapt(
+            dst,
+            src,
+            pojoConstructorPropsAdaptProcessArgs,
+          )(graph);
+          const fieldDefinitions =
+            src === cfg.src
+              ? decorateProperties(definitions, (target, name) =>
+                  name === key ? srcFn : Reflect.get(target, name),
+                )
+              : definitions;
+          return pojoConstructorPropsAdaptProcessArgs(
+            src,
+            dst,
+            fieldDefinitions,
+            args,
+          );
+        },
+      ) as (source: object) => any;
       return adapter({ [key]: srcFn })[key];
     } as PropAdapterFunction<SrcType, DstType>;
   }
 }
+
+/** Creates a reusable adapter for a map of field reads. */
+export const createFieldReadsAdapter = PojoConstructorAdapters.proxy;
+/** Creates a reusable adapter for a complete field definition map. */
+export const createFieldDefinitionsAdapter = PojoConstructorAdapters.props;
+/** Creates a reusable adapter for a constructor instance or existing object values. */
+export const createConstructorAdapter = PojoConstructorAdapters.pojoConstructor;
+/** Creates a reusable adapter for one field resolver or value. */
+export const createFieldResolverAdapter = PojoConstructorAdapters.prop;
+
+/** @deprecated Use createFieldReadsAdapter. */
+export const adaptFieldReads = createFieldReadsAdapter;
+/** @deprecated Use createFieldDefinitionsAdapter. */
+export const adaptFieldDefinitions = createFieldDefinitionsAdapter;
+/** @deprecated Use createConstructorAdapter. */
+export const adaptConstructor = createConstructorAdapter;
+/** @deprecated Use createFieldResolverAdapter. */
+export const adaptFieldResolver = createFieldResolverAdapter;

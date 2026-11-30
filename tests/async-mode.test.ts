@@ -14,7 +14,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
     };
     const pojo = await constructPojoFromInstanceAsync(c);
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string",
           "b": 123,
@@ -37,7 +37,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
     const c = new C();
     const pojo = await constructPojoFromInstanceAsync(c);
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string",
           "b": 123,
@@ -64,7 +64,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
     const c = new C();
     const pojo = await constructPojoFromInstanceAsync(c);
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string",
           "b": 123,
@@ -82,7 +82,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
     };
     const pojo1 = await constructPojoFromInstanceAsync(c, true);
     expect(pojo1).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string-truthy-variant",
           "b": 123,
@@ -91,7 +91,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
     `);
     const pojo2 = await constructPojoFromInstanceAsync(c, false);
     expect(pojo2).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string-falsy-variant",
           "b": 321,
@@ -127,7 +127,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
     const c = new C();
     const pojo = await constructPojoFromInstanceAsync(c);
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string",
           "b": "a-string",
@@ -173,7 +173,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
     const c = new C();
     const pojo = await constructPojoFromInstanceAsync(c);
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string",
           "b": "a-string",
@@ -208,7 +208,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
     };
     const pojo = await constructPojoFromInstanceAsync(c, null);
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string",
           "b": "a-string",
@@ -246,7 +246,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
     };
     const pojo1 = await constructPojoFromInstanceAsync(c, true);
     expect(pojo1).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string-truthy-variant",
           "b": "a-string-falsy-variant",
@@ -257,7 +257,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
     expect(acounter).toBe(2);
     const pojo2 = await constructPojoFromInstanceAsync(c, false);
     expect(pojo2).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string-falsy-variant",
           "b": "a-string-truthy-variant",
@@ -303,7 +303,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
     };
     const pojo = await constructPojoFromInstanceAsync(c, true);
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string-true",
           "b": "a-string-null",
@@ -324,7 +324,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
       concurrency: 100,
     });
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string",
           "b": 123,
@@ -368,7 +368,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
       concurrency: 100,
     });
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string",
           "b": "a-string",
@@ -467,7 +467,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
 
     const pojo = await constructPojoFromInstanceAsync(new C(), true);
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string-true",
           "b": "a-string-true",
@@ -588,7 +588,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
       sortKeys: (keys) => keys.slice().sort((a, b) => (a > b ? -1 : 1)),
     });
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string-true",
           "b": "a-string-true",
@@ -633,7 +633,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
       keys: () => ['a'],
     });
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string",
         },
@@ -670,7 +670,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
     };
     const pojoControl = await constructPojoFromInstanceAsync(c, { key: true });
     expect(pojoControl).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-true",
           "b": "a-false",
@@ -699,7 +699,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
       },
     );
     expect(pojoTest).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-true",
           "b": "a-false",
@@ -854,7 +854,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
     };
     const pojo1 = await constructPojoFromInstanceAsync(c, true);
     expect(pojo1).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string-true",
           "b": "a-string-true",
@@ -863,7 +863,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
     `);
     const pojo2 = await constructPojoFromInstanceAsync(c, false);
     expect(pojo2).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string-false",
           "b": "a-string-false",
@@ -887,7 +887,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
 
     const pojo = await constructPojoAsync(C, 321);
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-field-321",
           "b": "a-field-321",
@@ -924,7 +924,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
 
     const pojo = await constructPojoAsync(C, 3212);
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-field-3212---private-method-by-symbol-result---private-value-by-symbol-result---private-method-by-symbol-result---private-value-by-symbol-result",
           "b": "a-field-3212---private-method-by-symbol-result---private-value-by-symbol-result---private-method-by-symbol-result---private-value-by-symbol-result",
@@ -954,7 +954,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
     // @ts-expect-error
     const pojo = await constructPojoAsync(C, 321);
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-field-321---simple-prop-value---simple-prop-value",
           "b": "a-field-321---simple-prop-value---simple-prop-value",
@@ -1038,7 +1038,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
       },
     });
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "c": "c-string",
         },
@@ -1099,7 +1099,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
       },
     });
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "c": "c-string",
         },
@@ -1161,7 +1161,7 @@ describe('PojoConstructorPropsAsync + pojoFromAsync', function () {
       },
     });
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "c": "c-string",
         },
@@ -1210,7 +1210,9 @@ describe('async constructor field contracts', () => {
     type Tenant = { id: string };
     const reads: string[] = [];
     let finishFirstRead!: () => void;
-    const firstRead = new Promise<void>(resolve => { finishFirstRead = resolve; });
+    const firstRead = new Promise<void>((resolve) => {
+      finishFirstRead = resolve;
+    });
     const original: Pick<
       PojoConstructorAsyncProps<Settings, Tenant>,
       'policy' | 'budget'
@@ -1298,5 +1300,7 @@ test('the async class wrapper rejects a definition constructor failure', async (
       return { value: 3000 };
     }
   }
-  await expect(constructPojoAsync<{ port: number }>(Definition)).rejects.toBe(error);
+  await expect(constructPojoAsync<{ port: number }>(Definition)).rejects.toBe(
+    error,
+  );
 });

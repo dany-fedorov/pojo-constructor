@@ -1,74 +1,54 @@
 import {
-  PojoConstructorAdapters,
-  PojoConstructorDecorators,
+  decorateFieldResolvers,
+  createFieldDefinitionsAdapter,
+  acquireFieldResultSync,
+  fieldFromSync,
   PojoConstructorSyncAndAsyncBoxed,
-  PojoConstructorSyncAndAsyncBoxedProps,
+  PojoConstructorSyncAndAsyncBoxedFieldResolver,
+  PojoConstructorSyncAndAsyncBoxedFields,
 } from '../src';
 
-type Cfg = {
-  b: string;
-  a: number;
-};
+type Config = { b: string; a: number };
 
-const ctor = PojoConstructorSyncAndAsyncBoxed.create<Cfg>(
-  null,
-  PojoConstructorDecorators.props<PojoConstructorSyncAndAsyncBoxedProps<Cfg>>(
-    (target, key) => {
-      return function (...rest) {
-        return PojoConstructorSyncAndAsyncBoxed.sasFromSync(() => {
-          const res: any = (target as any)[key](...rest).sync();
-          return {
-            ...res,
-            metadata: {
-              ...(res?.metadata ?? {}),
-              ts1: new Date(),
-            },
-          };
-        });
+function withTimestamp<Value>(
+  resolve: PojoConstructorSyncAndAsyncBoxedFieldResolver<Config, Value>,
+  metadataKey: string,
+): PojoConstructorSyncAndAsyncBoxedFieldResolver<Config, Value> {
+  return (...args) => {
+    const source = resolve(...args);
+    return fieldFromSync(() => {
+      const result = acquireFieldResultSync(source);
+      const metadata =
+        typeof result.metadata === 'object' ? result.metadata : {};
+      return {
+        ...result,
+        metadata: { ...metadata, [metadataKey]: new Date() },
       };
-    },
-  )(
-    PojoConstructorAdapters.props({
-      src: 'sync-unboxed',
-      dst: 'sync-and-async',
-    })<Cfg>({
-      b() {
-        return '123';
-      },
-      a(_, host) {
-        // console.log(host);
-        const bb = host.cache.b();
-        return Number(bb);
-      },
-    }),
-  ),
-);
+    });
+  };
+}
 
-const main = async () => {
-  const pojoHost = await ctor
-    .pojo(undefined, {
-      propsDecorators: [
-        PojoConstructorDecorators.props<PojoConstructorSyncAndAsyncBoxedProps<Cfg>>(
-          (target, key) => {
-            return function (...rest) {
-              return PojoConstructorSyncAndAsyncBoxed.sasFromSync(() => {
-                const res: any = (target as any)[key](...rest).sync();
-                return {
-                  ...res,
-                  metadata: {
-                    ...(res?.metadata ?? {}),
-                    next_ts: new Date(),
-                  },
-                };
-              });
-            };
-          },
-        ),
-      ],
-    })
-    .async();
-  console.log({ pojoHost });
-  console.log({ a: pojoHost.get(['a'] as const) });
-};
+const timestamps = (metadataKey: string) =>
+  decorateFieldResolvers<PojoConstructorSyncAndAsyncBoxedFields<Config>>({
+    a: (resolve) => withTimestamp(resolve, metadataKey),
+    b: (resolve) => withTimestamp(resolve, metadataKey),
+  });
+const fields = createFieldDefinitionsAdapter({
+  src: 'sync-plain',
+  dst: 'sync-and-async-boxed',
+})<Config>({
+  b: () => '123',
+  a: (_, { resolveCached }) => Number(resolveCached.b()),
+});
+const constructor = new PojoConstructorSyncAndAsyncBoxed(fields, {
+  fieldDecorators: [timestamps('configuredAt')],
+});
+
+async function main() {
+  const result = await constructor
+    .prepareBuild({ options: { fieldDecorators: [timestamps('builtAt')] } })
+    .buildAsync();
+  console.log(result.requireFieldAt(['a']));
+}
 
 main();

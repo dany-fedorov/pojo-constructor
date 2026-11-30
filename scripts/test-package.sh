@@ -15,6 +15,7 @@ package_dir=node_modules/pojo-constructor
 test -f "$package_dir/index.js"
 test -f "$package_dir/index.d.ts"
 cmp "$project_dir/README.md" "$package_dir/README.md"
+cmp "$project_dir/CHANGELOG.md" "$package_dir/CHANGELOG.md"
 cmp "$project_dir/LICENSE" "$package_dir/LICENSE"
 
 sed "s|'../src'|'pojo-constructor'|g" \

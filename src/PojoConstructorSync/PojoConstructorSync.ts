@@ -1,9 +1,17 @@
-import type { PojoBuildArguments } from '../PojoConstructorSyncAndAsync/PojoBuildArguments';
+import {
+  mapFieldDecoratorOptions,
+  mapFieldDecoratorRequest,
+} from '../PojoConstructorSyncAndAsync/fieldDecoratorOptions';
+import {
+  toBuildRequest,
+  type PojoBuildArguments,
+  type PojoBuildRequestArguments,
+} from '../PojoConstructorSyncAndAsync/PojoBuildArguments';
 import { PojoConstructorSyncAndAsync } from '../PojoConstructorSyncAndAsync/PojoConstructorSyncAndAsync';
-import type { PojoConstructorSyncOptions } from './PojoConstructorSyncOptions';
+import type { PojoConstructorSyncBoxedOptions } from './PojoConstructorSyncOptions';
 import type { PojoConstructorSyncProps } from './PojoConstructorSyncProps';
 import { PojoConstructorAdapters } from '../PojoConstructorAdapters';
-import type { PojoHost } from '../PojoConstructorSyncAndAsync/PojoHost';
+import type { PojoBuildResult } from '../PojoConstructorSyncAndAsync/PojoHost';
 
 /**
  * Each field returns its boxed result synchronously.
@@ -13,58 +21,103 @@ import type { PojoHost } from '../PojoConstructorSyncAndAsync/PojoHost';
  * const ctor = new PojoConstructorSyncBoxed<{ field: number }, number>({
  *   field: input => ({ value: input + 2 }),
  * });
- * const result = ctor.pojo(2);
+ * const result = ctor.buildSync({ input: 2 });
  * // result.value.field === 4
  * ```
  */
 export class PojoConstructorSync<
   Pojo extends object,
-  CtorInput = undefined,
-  M = unknown,
+  Input = undefined,
+  Metadata = unknown,
 > {
+  private readonly adaptFields = PojoConstructorAdapters.props({
+    src: 'sync',
+    dst: 'sync-and-async',
+  })<Pojo, Input, Metadata>;
+
+  /** @deprecated Use buildSync. */
   public readonly pojoConstructor: PojoConstructorSyncAndAsync<
     Pojo,
-    CtorInput,
-    M
+    Input,
+    Metadata
   >;
 
   constructor(
-    public readonly props: PojoConstructorSyncProps<Pojo, CtorInput, M>,
-    public readonly options?: PojoConstructorSyncOptions<Pojo, CtorInput, M>,
+    public readonly fieldDefinitions: PojoConstructorSyncProps<
+      Pojo,
+      Input,
+      Metadata
+    >,
+    public readonly options?: PojoConstructorSyncBoxedOptions<
+      Pojo,
+      Input,
+      Metadata
+    >,
   ) {
-    this.pojoConstructor = new PojoConstructorSyncAndAsync<Pojo, CtorInput, M>(
-      PojoConstructorAdapters.props({ src: 'sync', dst: 'sync-and-async' })<
-        Pojo,
-        CtorInput,
-        M
-      >(this.props),
-      this.options,
+    this.pojoConstructor = new PojoConstructorSyncAndAsync<
+      Pojo,
+      Input,
+      Metadata
+    >(
+      this.adaptFields(this.fieldDefinitions),
+      mapFieldDecoratorOptions(
+        this.options,
+        this.fieldDefinitions,
+        this.adaptFields,
+      ),
     );
   }
 
-  static new<Pojo extends object, CtorInput = undefined, M = unknown>(
-    props: PojoConstructorSyncProps<Pojo, CtorInput, M>,
-    options?: PojoConstructorSyncOptions<Pojo, CtorInput, M>,
-  ): PojoConstructorSync<Pojo, CtorInput, M> {
-    return new PojoConstructorSync<Pojo, CtorInput, M>(props, options);
+  /** @deprecated Use fieldDefinitions. */
+  readonly props = this.fieldDefinitions;
+
+  /** @deprecated Use the constructor with fields followed by options. */
+  static new<Pojo extends object, Input = undefined, Metadata = unknown>(
+    props: PojoConstructorSyncProps<Pojo, Input, Metadata>,
+    options?: PojoConstructorSyncBoxedOptions<Pojo, Input, Metadata>,
+  ): PojoConstructorSync<Pojo, Input, Metadata> {
+    return new PojoConstructorSync<Pojo, Input, Metadata>(props, options);
   }
 
-  static create<Pojo extends object, CtorInput = undefined, M = unknown>(
-    options: PojoConstructorSyncOptions<Pojo, CtorInput, M> | null,
-    props: PojoConstructorSyncProps<Pojo, CtorInput, M>,
-  ): PojoConstructorSync<Pojo, CtorInput, M> {
-    const effectiveOptions = options === null ? {} : options;
-    return new PojoConstructorSync<Pojo, CtorInput, M>(props, effectiveOptions);
+  /** @deprecated Use the constructor with fields followed by options. */
+  static create<Pojo extends object, Input = undefined, Metadata = unknown>(
+    options: PojoConstructorSyncBoxedOptions<Pojo, Input, Metadata> | null,
+    props: PojoConstructorSyncProps<Pojo, Input, Metadata>,
+  ): PojoConstructorSync<Pojo, Input, Metadata> {
+    const effectiveOptions = options ?? undefined;
+    return new PojoConstructorSync<Pojo, Input, Metadata>(
+      props,
+      effectiveOptions,
+    );
   }
 
+  /** @deprecated Use buildSync. */
   pojo(
     ...args: PojoBuildArguments<
-      CtorInput,
-      PojoConstructorSyncOptions<Pojo, CtorInput, M>
+      Input,
+      PojoConstructorSyncBoxedOptions<Pojo, Input, Metadata>
     >
-  ): PojoHost<Pojo, M> {
-    return this.pojoConstructor.pojo(...args).sync!();
+  ) {
+    return this.buildSync(...toBuildRequest(args));
+  }
+
+  buildSync(
+    ...args: PojoBuildRequestArguments<
+      Input,
+      PojoConstructorSyncBoxedOptions<Pojo, Input, Metadata>
+    >
+  ): PojoBuildResult<Partial<Pojo>, Metadata> {
+    return this.pojoConstructor
+      .prepareBuild(
+        ...mapFieldDecoratorRequest(
+          args,
+          this.fieldDefinitions,
+          this.adaptFields,
+        ),
+      )
+      .buildSync();
   }
 }
 
+/** @deprecated Use PojoConstructorSyncBoxed. */
 export const PCS = PojoConstructorSync;

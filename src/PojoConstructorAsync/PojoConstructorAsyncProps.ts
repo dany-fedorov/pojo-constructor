@@ -1,68 +1,69 @@
+import type { FieldReadArguments } from '../PojoConstructorSyncAndAsync/PojoBuildArguments';
 import type { PojoConstructorPropMethodResult } from '../PojoConstructorSyncAndAsync/PojoConstructorSyncAndAsyncProps';
 import type { PojoConstructorAsyncHelpersHost } from './PojoConstructorAsyncHelpersHost';
 import type { PojoConstructorAsyncUnboxedHelpersHost } from './PojoConstructorAsyncHelpersHost';
 
 export type PojoConstructorAsyncProxy<
   Pojo extends object,
-  CtorInput = undefined,
-  M = unknown,
+  Input = undefined,
+  Metadata = unknown,
 > = {
   [K in keyof Pojo]: K extends string
     ? (
-        input?: CtorInput,
-      ) => Promise<PojoConstructorPropMethodResult<Pojo[K], M>>
+        ...args: FieldReadArguments<Input>
+      ) => Promise<PojoConstructorPropMethodResult<Pojo[K], Metadata>>
     : never;
 };
 
 export type PojoConstructorAsyncUnboxedProxy<
   Pojo extends object,
-  CtorInput = undefined,
+  Input = undefined,
 > = {
   [K in keyof Pojo]: K extends string
-    ? (input?: CtorInput) => Promise<Pojo[K]>
+    ? (...args: FieldReadArguments<Input>) => Promise<Awaited<Pojo[K]>>
     : never;
 };
 
 export type PojoConstructorAsyncPropFn<
   Pojo extends object,
   V,
-  CtorInput = undefined,
-  M = unknown,
+  Input = undefined,
+  Metadata = unknown,
 > = (
-  input: CtorInput,
-  helpers: PojoConstructorAsyncHelpersHost<Pojo, CtorInput, M>,
-) => Promise<PojoConstructorPropMethodResult<V, M>>;
+  input: Input,
+  helpers: PojoConstructorAsyncHelpersHost<Pojo, Input, Metadata>,
+) => Promise<PojoConstructorPropMethodResult<V, Metadata>>;
 
 export type PojoConstructorAsyncProps<
   Pojo extends object,
-  CtorInput = undefined,
-  M = unknown,
+  Input = undefined,
+  Metadata = unknown,
 > = {
   [K in keyof Pojo]: K extends string
-    ? PojoConstructorAsyncPropFn<Pojo, Pojo[K], CtorInput, M>
+    ? PojoConstructorAsyncPropFn<Pojo, Pojo[K], Input, Metadata>
     : unknown;
 } & ThisType<
-  PojoConstructorAsyncProps<Pojo, CtorInput, M> &
-    PojoConstructorAsyncProxy<Pojo, CtorInput, M>
+  PojoConstructorAsyncProps<Pojo, Input, Metadata> &
+    PojoConstructorAsyncProxy<Pojo, Input, Metadata>
 >;
 
 export type PojoConstructorAsyncUnboxedPropFn<
   Pojo extends object,
   V,
-  CtorInput = undefined,
+  Input = undefined,
 > = (
-  input: CtorInput,
-  helpers: PojoConstructorAsyncUnboxedHelpersHost<Pojo, CtorInput>,
-) => Promise<V>;
+  input: Input,
+  helpers: PojoConstructorAsyncUnboxedHelpersHost<Pojo, Input>,
+) => Promise<V> | Promise<Awaited<V>>;
 
 export type PojoConstructorAsyncUnboxedProps<
   Pojo extends object,
-  CtorInput = undefined,
+  Input = undefined,
 > = {
   [K in keyof Pojo]: K extends string
-    ? PojoConstructorAsyncUnboxedPropFn<Pojo, Pojo[K], CtorInput>
+    ? PojoConstructorAsyncUnboxedPropFn<Pojo, Pojo[K], Input>
     : unknown;
 } & ThisType<
-  PojoConstructorAsyncUnboxedProps<Pojo, CtorInput> &
-    PojoConstructorAsyncUnboxedProxy<Pojo, CtorInput>
+  PojoConstructorAsyncUnboxedProps<Pojo, Input> &
+    PojoConstructorAsyncUnboxedProxy<Pojo, Input>
 >;

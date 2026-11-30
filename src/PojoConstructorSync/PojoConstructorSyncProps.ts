@@ -1,64 +1,69 @@
+import type { FieldReadArguments } from '../PojoConstructorSyncAndAsync/PojoBuildArguments';
 import type { PojoConstructorPropMethodResult } from '../PojoConstructorSyncAndAsync/PojoConstructorSyncAndAsyncProps';
 import type { PojoConstructorSyncHelpersHost } from './PojoConstructorSyncHelpersHost';
 import type { PojoConstructorSyncUnboxedHelpersHost } from './PojoConstructorSyncHelpersHost';
 
 export type PojoConstructorSyncProxy<
   Pojo extends object,
-  CtorInput = undefined,
-  M = unknown,
+  Input = undefined,
+  Metadata = unknown,
 > = {
   [K in keyof Pojo]: K extends string
-    ? (input?: CtorInput) => PojoConstructorPropMethodResult<Pojo[K], M>
+    ? (
+        ...args: FieldReadArguments<Input>
+      ) => PojoConstructorPropMethodResult<Pojo[K], Metadata>
     : never;
 };
 
 export type PojoConstructorSyncUnboxedProxy<
   Pojo extends object,
-  CtorInput = undefined,
+  Input = undefined,
 > = {
-  [K in keyof Pojo]: K extends string ? (input?: CtorInput) => Pojo[K] : never;
+  [K in keyof Pojo]: K extends string
+    ? (...args: FieldReadArguments<Input>) => Pojo[K]
+    : never;
 };
 
 export type PojoConstructorSyncPropFn<
   Pojo extends object,
   V,
-  CtorInput = undefined,
-  M = unknown,
+  Input = undefined,
+  Metadata = unknown,
 > = (
-  input: CtorInput,
-  helpers: PojoConstructorSyncHelpersHost<Pojo, CtorInput, M>,
-) => PojoConstructorPropMethodResult<V, M>;
+  input: Input,
+  helpers: PojoConstructorSyncHelpersHost<Pojo, Input, Metadata>,
+) => PojoConstructorPropMethodResult<V, Metadata>;
 
 export type PojoConstructorSyncProps<
   Pojo extends object,
-  CtorInput = undefined,
-  M = unknown,
+  Input = undefined,
+  Metadata = unknown,
 > = {
   [K in keyof Pojo]: K extends string
-    ? PojoConstructorSyncPropFn<Pojo, Pojo[K], CtorInput, M>
+    ? PojoConstructorSyncPropFn<Pojo, Pojo[K], Input, Metadata>
     : unknown;
 } & ThisType<
-  PojoConstructorSyncProps<Pojo, CtorInput, M> &
-    PojoConstructorSyncProxy<Pojo, CtorInput, M>
+  PojoConstructorSyncProps<Pojo, Input, Metadata> &
+    PojoConstructorSyncProxy<Pojo, Input, Metadata>
 >;
 
 export type PojoConstructorSyncUnboxedPropFn<
   Pojo extends object,
   V,
-  CtorInput = undefined,
+  Input = undefined,
 > = (
-  input: CtorInput,
-  helpers: PojoConstructorSyncUnboxedHelpersHost<Pojo, CtorInput>,
+  input: Input,
+  helpers: PojoConstructorSyncUnboxedHelpersHost<Pojo, Input>,
 ) => V;
 
 export type PojoConstructorSyncUnboxedProps<
   Pojo extends object,
-  CtorInput = undefined,
+  Input = undefined,
 > = {
   [K in keyof Pojo]: K extends string
-    ? PojoConstructorSyncUnboxedPropFn<Pojo, Pojo[K], CtorInput>
+    ? PojoConstructorSyncUnboxedPropFn<Pojo, Pojo[K], Input>
     : unknown;
 } & ThisType<
-  PojoConstructorSyncUnboxedProps<Pojo, CtorInput> &
-    PojoConstructorSyncUnboxedProxy<Pojo, CtorInput>
+  PojoConstructorSyncUnboxedProps<Pojo, Input> &
+    PojoConstructorSyncUnboxedProxy<Pojo, Input>
 >;

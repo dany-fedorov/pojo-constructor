@@ -1,4 +1,4 @@
-import { PojoConstructorSyncBoxed } from '../src';
+import { definePojo, PojoConstructorSyncBoxed } from '../src';
 
 type Top = {
   a: {
@@ -7,27 +7,22 @@ type Top = {
   };
 };
 
-const acon = new PojoConstructorSyncBoxed<Top['a']>({
+const acon = definePojo<Top['a']>({
   b() {
-    return {
-      value: 1,
-    };
+    return { sync: () => ({ value: 1 }) };
   },
 
   c() {
-    return {
-      value: 'hey',
-      metadata: 'hoh',
-    };
+    return { sync: () => ({ value: 'hey', metadata: 'hoh' }) };
   },
-});
+}).selectOutputFields('b', 'c');
 
 const top = new PojoConstructorSyncBoxed<Top>({
   a() {
-    return acon.pojo();
+    return acon.buildSync();
   },
 });
 
-const result = top.pojo();
-console.log(result.get(['a', 'b'])); // { value: 1 }
-console.log(result.get(['a', 'c'])); // { value: 'hey', metadata: 'hoh' }
+const result = top.buildSync();
+console.log(result.requireFieldAt(['a', 'b'])); // { value: 1 }
+console.log(result.requireFieldAt(['a', 'c'])); // { value: 'hey', metadata: 'hoh' }
