@@ -35,7 +35,7 @@
   "author": "Dany Fedorov",
   "license": "MIT",
   "devDependencies": {
-    "@types/node": "^24.0.0",
+    "@types/node": "^26.6.11",
     "di-bag": "0.5.3",
     "typedoc": "0.28.20",
     "typescript": "6.0.3",
