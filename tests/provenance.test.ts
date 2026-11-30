@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DiBag } from 'di-bag';
-import { field, optionalField, pojoModule } from '../src/index.js';
+import { field, optionalField, pojoDiBagModule } from '../src/index.js';
 
 test('explanations survive container closure and isolate reachable, observed evidence', async () => {
-  const bag = DiBag.createBuilder()
-    .withInstalledModules([pojoModule])
+  const testDiBagContainer = DiBag.createBuilder()
+    .withInstalledModules([pojoDiBagModule])
     .buildContainer();
   let calls = 0;
   const evidence = { rule: { name: 'positive' } };
@@ -20,13 +20,13 @@ test('explanations survive container closure and isolate reachable, observed evi
     const amount = await ctx.read(budget);
     return { value: amount > 0 && (await ctx.read(unused)) > 0, why: evidence };
   });
-  const projection = bag
+  const projection = testDiBagContainer
     .resolve('pojo')
     .forInput<boolean>()
     .project({ result: () => allowed, unused: () => unused });
   const policy = await projection.select('result').build({ input: true });
   const fallback = await projection.select('result').build({ input: false });
-  await bag.close();
+  await testDiBagContainer.close();
   evidence.rule.name = 'changed';
   assert.deepEqual(policy.value, fallback.value);
   const p = policy.explain(['result'])!;
@@ -44,10 +44,10 @@ test('explanations survive container closure and isolate reachable, observed evi
 });
 
 test('a diamond exposes one shared evaluation and read order follows calls', async (t) => {
-  const bag = DiBag.createBuilder()
-    .withInstalledModules([pojoModule])
+  const testDiBagContainer = DiBag.createBuilder()
+    .withInstalledModules([pojoDiBagModule])
     .buildContainer();
-  t.after(() => bag.close());
+  t.after(() => testDiBagContainer.close());
   const leaf = field<void, number>('leaf', () => ({ value: 2, why: {} }));
   const left = field<void, number>('left', async (ctx) => {
     await new Promise((resolve) => setTimeout(resolve, 5));
@@ -61,7 +61,7 @@ test('a diamond exposes one shared evaluation and read order follows calls', asy
     const [a, b] = await Promise.all([ctx.read(left), ctx.read(right)]);
     return { value: a + b, why: {} };
   });
-  const r = await bag
+  const r = await testDiBagContainer
     .resolve('pojo')
     .forInput<void>()
     .project({ root: () => root, leaf: () => leaf })
@@ -76,10 +76,10 @@ test('a diamond exposes one shared evaluation and read order follows calls', asy
 });
 
 test('present undefined, omitted and unselected outputs have distinct path behavior', async (t) => {
-  const bag = DiBag.createBuilder()
-    .withInstalledModules([pojoModule])
+  const testDiBagContainer = DiBag.createBuilder()
+    .withInstalledModules([pojoDiBagModule])
     .buildContainer();
-  t.after(() => bag.close());
+  t.after(() => testDiBagContainer.close());
   const absent = optionalField<void, number>('absent', () => ({
     omitted: true,
     why: {},
@@ -88,7 +88,7 @@ test('present undefined, omitted and unselected outputs have distinct path behav
     value: undefined,
     why: {},
   }));
-  const out = await bag
+  const out = await testDiBagContainer
     .resolve('pojo')
     .forInput<void>()
     .project({ absent: () => absent, undef: () => undef, other: () => undef })

@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DiBag } from 'di-bag';
-import { exportDecisionModule } from '../examples/export-decision-module.js';
-import { pojoModule } from '../src/index.js';
+import { exportDecisionDiBagModule } from '../examples/export-decision.di-bag-module.js';
+import { pojoDiBagModule } from '../src/index.js';
 
 test('the export module shares quota reads and skips usage for a policy denial', async (t) => {
   let policyReads = 0;
   let usageReads = 0;
-  const bag = DiBag.createBuilder()
-    .withInstalledModules([pojoModule, exportDecisionModule])
+  const testDiBagContainer = DiBag.createBuilder()
+    .withInstalledModules([pojoDiBagModule, exportDecisionDiBagModule])
     .withServices({
       policyReader: () => ({
         async read(tenantId: string) {
@@ -24,10 +24,10 @@ test('the export module shares quota reads and skips usage for a policy denial',
       }),
     })
     .buildContainer();
-  t.after(() => bag.close());
+  t.after(() => testDiBagContainer.close());
 
   const input = { tenantId: 'acme', day: '2026-11-30', requestedRows: 5_000 };
-  const decision = bag.resolve('exportDecision');
+  const decision = testDiBagContainer.resolve('exportDecision');
   const deniedByQuota = await decision.build({ input });
   assert.deepEqual(deniedByQuota.value, { allowed: false, remaining: 2000 });
   assert.equal(policyReads, 1);

@@ -1,37 +1,36 @@
 # POJO Constructor
 
-**Why was this export denied?** Build a plain object and trace a decision back to the rules and data that produced it. Here the API and a support CLI share one export module. The API reads current policy and usage, while support can replay the same request with the records used at the time.
+**Why does this field have this value?** POJO Constructor builds plain objects and lets you trace each field back to the rules and sources that produced it.
 
 ```sh
 npm install pojo-constructor di-bag
 ```
 
-## Build and explain an export decision
+## Example: Explain a denied export
 
-The feature accepts two services from its host. Save the linked module beside this example and change its library import to `pojo-constructor` when running outside the repository. The example uses in-memory readers. An API can supply its policy client and usage store through the same bindings. [Export decision module](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/export-decision-module.ts)
+An analytics app limits each account’s daily exports so customers can share the same queue. When an Acme analyst asks for 5,000 rows and gets denied, support needs to know which rule applied. If exports are disabled for the account, an administrator needs to change the policy. If the request is too large for the remaining quota, the analyst can narrow it.
+
+Policy and usage can change before support opens the ticket. Here, the request used **policy revision 42**, which allowed **10,000 rows per day**, and a ledger snapshot showing **8,000 rows already exported**. Only **2,000 rows** remained when the analyst asked for 5,000. The API returns the decision and remaining quota, and the application can save `result.explain(['allowed'])` with the request so support can see the rule and figures that applied at the time.
+
+The feature module defines the rules. The application container supplies the policy and usage readers. To run the snippet outside this repository, save both linked files beside it and change their library imports to `pojo-constructor`. [Export decision module](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/export-decision.di-bag-module.ts) · [Export application container](https://github.com/dany-fedorov/pojo-constructor/blob/main/examples/export-app.di-bag-container.ts)
 
 ```typescript
-import { DiBag } from 'di-bag';
-import { pojoModule } from 'pojo-constructor';
-import { exportDecisionModule } from './export-decision-module.js';
+import { createExportAppDiBagContainer } from './export-app.di-bag-container.js';
 
 async function main() {
-  const app = DiBag.createBuilder()
-    .withInstalledModules([pojoModule, exportDecisionModule])
-    .withServices({
-      policyReader: () => ({
-        read: async (_tenantId: string) =>
-          ({ exportsEnabled: true, dailyLimit: 10_000, revision: '42' }),
-      }),
-      usageReader: () => ({
-        read: async (_tenantId: string, _day: string) =>
-          ({ exportedRows: 8_000, ledgerId: 'acme-2026-11-30-v3' }),
-      }),
-    })
-    .buildContainer();
+  const exportAppDiBagContainer = createExportAppDiBagContainer({
+    policyReader: {
+      read: async (_tenantId: string) =>
+        ({ exportsEnabled: true, dailyLimit: 10_000, revision: '42' }),
+    },
+    usageReader: {
+      read: async (_tenantId: string, _day: string) =>
+        ({ exportedRows: 8_000, ledgerId: 'acme-2026-11-30-v3' }),
+    },
+  });
 
   try {
-    const result = await app.resolve('exportDecision')
+    const result = await exportAppDiBagContainer.resolve('exportDecision')
       .select('allowed', 'remaining')
       .build({ input: { tenantId: 'acme', day: '2026-11-30', requestedRows: 5_000 } });
 
@@ -41,7 +40,7 @@ async function main() {
       console.log(label, JSON.stringify(why));
     }
   } finally {
-    await app.close();
+    await exportAppDiBagContainer.close();
   }
 }
 
@@ -56,11 +55,11 @@ remaining {"rule":"Daily limit minus rows already exported, floored at zero"}
 usage {"source":"daily usage ledger","day":"2026-11-30","ledgerId":"acme-2026-11-30-v3","exportedRows":8000}
 ```
 
-The loop prints each node’s evidence. The trace also contains the links between those nodes. `allowed` read both `policy` and `remaining`, and `remaining` read `policy` and `usage`. The result has two public fields. The other fields appear only in the explanation.
+The first line is the API response. The remaining lines show what support can inspect. The `policy` evidence confirms that exports were enabled and identifies the limit that applied. The `usage` evidence identifies the ledger snapshot and the rows counted against that limit. The trace links both sources to the quota calculation and the final decision.
 
 ## Open the feature module
 
-The module exports one service, `exportDecision`. Its field providers hold the rules and declare the services they need. The rest of the application can build a decision without knowing how to calculate the quota.
+The `exportDecisionDiBagModule` module exports one service, `exportDecision`. Its field providers hold the rules and declare the services they need. The rest of the application can build a decision without knowing how to calculate the quota.
 
 The `allowed` rule checks policy first. If exports are disabled and the caller selects only `allowed`, it returns before reading the quota or querying the usage ledger.
 
@@ -81,30 +80,27 @@ return {
 
 When the caller also selects `remaining`, the output field and any read from `allowed` share one quota evaluation for that build. The policy evaluation is shared too. A new build starts with its own cache.
 
-## Replay the decision in another bag
+## Replay the decision in another container
 
-A support CLI installs the same feature and supplies readers backed by a recorded policy revision and usage snapshot. It passes the original tenant, day, and requested row count to `build`. The field rules stay in the module, so support can reproduce how the API reached its decision. Replay a historical decision with the same version of the rules as well as the original records.
+Support can read a saved explanation directly. If they need to reproduce the decision, a support CLI installs the same version of the feature module and supplies readers backed by policy revision 42 and the recorded ledger snapshot. It passes the original tenant, day, and requested row count to `build`. DI Bag lets the API and CLI supply different readers while sharing the decision rules.
 
 ```ts
-const support = DiBag.createBuilder()
-  .withInstalledModules([pojoModule, exportDecisionModule])
-  .withServices({
-    policyReader: () => recordedPolicyReader,
-    usageReader: () => recordedUsageReader,
-  })
-  .buildContainer();
+const supportDiBagContainer = createExportAppDiBagContainer({
+  policyReader: recordedPolicyReader,
+  usageReader: recordedUsageReader,
+});
 
 try {
-  const replay = await support.resolve('exportDecision')
+  const replay = await supportDiBagContainer.resolve('exportDecision')
     .select('allowed', 'remaining')
     .build({ input: originalRequest });
   console.log(replay.explain(['allowed']));
 } finally {
-  await support.close();
+  await supportDiBagContainer.close();
 }
 ```
 
-The host closes its bag after outstanding builds finish. An explanation remains available after closure.
+The host closes its container after outstanding builds finish. An explanation remains available after closure.
 
 ## Read the explanation
 
@@ -123,7 +119,7 @@ The generated reference includes the full TypeScript signatures and exported typ
 
 | Operation | Behavior |
 | --- | --- |
-| `pojoModule` | Install this DI Bag module to make the `pojo` service available. The service implements `PojoRuntime`. |
+| `pojoDiBagModule` | Install this DI Bag module to make the `pojo` service available. The service implements `PojoRuntime`. The previous export, `pojoModule`, is a deprecated alias. |
 | `field<Input, Value>(label, resolve)` | Returns a reusable handle. The rule returns `{ value, why }` immediately or through a promise. Two handles can have the same label and retain separate identities. |
 | `optionalField<Input, Value>(label, resolve)` | Also accepts `{ omitted: true, why }`. |
 | `ctx.input` | The input for the current field evaluation. |

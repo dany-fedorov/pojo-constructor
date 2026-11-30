@@ -44,8 +44,10 @@ awk '/^```text$/ { printing = 1; next } printing && /^```$/ { exit } printing' \
   "$package_dir/README.md" > expected.jsonl
 test -s quickstart.ts
 test -s expected.jsonl
-sed "s|'../src/index.js'|'pojo-constructor'|" "$project_dir/examples/di-bag-settings.ts" > di-bag-settings.ts
-sed "s|'../src/index.js'|'pojo-constructor'|" "$project_dir/examples/export-decision-module.ts" > export-decision-module.ts
+for example in di-bag-settings settings.di-bag-module settings-app.di-bag-container \
+  export-decision.di-bag-module export-app.di-bag-container; do
+  sed "s|'../src/index.js'|'pojo-constructor'|" "$project_dir/examples/$example.ts" > "$example.ts"
+done
 cp "$project_dir/scripts/package-consumer-types.ts" .
 ./node_modules/.bin/tsc --strict --noEmit --target ES2022 --module Node16 --types node \
   quickstart.ts di-bag-settings.ts
@@ -56,16 +58,17 @@ cp "$project_dir/scripts/package-consumer-types.ts" .
 node --input-type=module <<'JS'
 import assert from 'node:assert/strict';
 import { DiBag } from 'di-bag';
-import { field, pojoModule } from 'pojo-constructor';
+import { field, pojoDiBagModule, pojoModule } from 'pojo-constructor';
 
-const app = DiBag.createBuilder().withInstalledModules([pojoModule]).buildContainer();
+assert.equal(pojoModule, pojoDiBagModule);
+const appDiBagContainer = DiBag.createBuilder().withInstalledModules([pojoDiBagModule]).buildContainer();
 try {
   const count = field('count', () => ({ value: 3, why: { source: 'example' } }));
-  const projection = app.resolve('pojo').forInput().project({ count: () => count });
+  const projection = appDiBagContainer.resolve('pojo').forInput().project({ count: () => count });
   const result = await projection.build({ input: undefined });
   assert.deepEqual(result.value, { count: 3 });
 } finally {
-  await app.close();
+  await appDiBagContainer.close();
 }
 JS
 

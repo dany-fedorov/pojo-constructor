@@ -1,4 +1,4 @@
-export { pojoModule, type PojoRuntime } from './pojoModule.js';
+export { pojoDiBagModule, pojoModule, type PojoRuntime } from './pojo.di-bag-module.js';
 export {
   field,
   optionalField,

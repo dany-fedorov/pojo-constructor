@@ -28,7 +28,7 @@ export interface UsageReader {
 
 type ExportField<Value> = Field<ExportRequest, Value>;
 
-export const exportDecisionModule = DiBag.createBuilder()
+export const exportDecisionDiBagModule = DiBag.createBuilder()
   .withServices({
     policy: (deps: { policyReader: PolicyReader }) =>
       field<ExportRequest, Policy>('policy', async ({ input }) => {

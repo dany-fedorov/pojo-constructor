@@ -2,7 +2,7 @@
 
 ### Explain a field value
 
-- Install the shared `pojoModule` in a DI Bag host. Compose reusable field handles into a typed projection and inject the projection into other services.
+- Install the shared `pojoDiBagModule` in a DI Bag container. Compose reusable field handles into a typed projection and inject the projection into other services. The `pojoModule` alias remains available.
 - Follow `result.explain(path)` from a selected field to the evaluations it consulted. Each read refers to a build-local ID. Successful and omitted fields preserve their rule's JSON evidence after the bag closes.
 - Use `buildPartial` for ordered errors and surviving fields. A rule can compose another projection and preserve its nested paths.
 

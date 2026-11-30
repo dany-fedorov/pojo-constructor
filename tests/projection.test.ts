@@ -5,25 +5,25 @@ import {
   field,
   optionalField,
   PojoBuildError,
-  pojoModule,
+  pojoDiBagModule,
 } from '../src/index.js';
 
-function app() {
+function createTestDiBagContainer() {
   return DiBag.createBuilder()
-    .withInstalledModules([pojoModule])
+    .withInstalledModules([pojoDiBagModule])
     .buildContainer();
 }
 
 test('selection preserves literal, dynamic and optional output types and skips unselected getters', async (t) => {
-  const bag = app();
-  t.after(() => bag.close());
+  const testDiBagContainer = createTestDiBagContainer();
+  t.after(() => testDiBagContainer.close());
   let otherCalls = 0;
   const a = field<string, number>('a', () => ({ value: 1, why: {} }));
   const b = optionalField<string, number>('b', () => ({
     omitted: true,
     why: { reason: 'absent' },
   }));
-  const p = bag
+  const p = testDiBagContainer
     .resolve('pojo')
     .forInput<string>()
     .project({
@@ -61,8 +61,8 @@ test('selection preserves literal, dynamic and optional output types and skips u
 });
 
 test('output and failures follow selection order while execution is bounded', async (t) => {
-  const bag = app();
-  t.after(() => bag.close());
+  const testDiBagContainer = createTestDiBagContainer();
+  t.after(() => testDiBagContainer.close());
   const boom = new Error('shared');
   let running = 0;
   let peak = 0;
@@ -81,7 +81,7 @@ test('output and failures follow selection order while execution is bounded', as
     rule('c', true),
     rule('d', false),
   ] as const;
-  const p = bag
+  const p = testDiBagContainer
     .resolve('pojo')
     .forInput<void>()
     .project({ a: () => a, b: () => b, c: () => c, d: () => d });
@@ -104,13 +104,13 @@ test('output and failures follow selection order while execution is bounded', as
 });
 
 test('prototype-looking keys are own data properties, and explanation lookup respects own properties', async (t) => {
-  const bag = app();
-  t.after(() => bag.close());
+  const testDiBagContainer = createTestDiBagContainer();
+  t.after(() => testDiBagContainer.close());
   const payload = field<void, { leaf: undefined }>('source', () => ({
     value: { leaf: undefined },
     why: {},
   }));
-  const p = bag
+  const p = testDiBagContainer
     .resolve('pojo')
     .forInput<void>()
     .project({ ['__proto__']: () => payload, constructor: () => payload });
@@ -124,9 +124,9 @@ test('prototype-looking keys are own data properties, and explanation lookup res
 });
 
 test('nested results preserve child explanations, opaque outputs attribute own descendants to their field', async (t) => {
-  const bag = app();
-  t.after(() => bag.close());
-  const make = bag.resolve('pojo').forInput<void>();
+  const testDiBagContainer = createTestDiBagContainer();
+  t.after(() => testDiBagContainer.close());
+  const make = testDiBagContainer.resolve('pojo').forInput<void>();
   const child = field<void, number[]>('child', () => ({
     value: [7],
     why: { source: 'child' },
@@ -150,9 +150,9 @@ test('nested results preserve child explanations, opaque outputs attribute own d
 });
 
 test('nested failures prefix leaf paths and retain the failed field and its completed reads', async (t) => {
-  const bag = app();
-  t.after(() => bag.close());
-  const make = bag.resolve('pojo').forInput<void>();
+  const testDiBagContainer = createTestDiBagContainer();
+  t.after(() => testDiBagContainer.close());
+  const make = testDiBagContainer.resolve('pojo').forInput<void>();
   const boom = new Error('bad child');
   const source = field<void, number>('source', () => ({ value: 3, why: {} }));
   const bad = field<void, number>('bad', async (ctx) => {
@@ -176,8 +176,8 @@ test('nested failures prefix leaf paths and retain the failed field and its comp
 });
 
 test('opaque paths never invoke an accessor when inspecting descendants', async (t) => {
-  const bag = app();
-  t.after(() => bag.close());
+  const testDiBagContainer = createTestDiBagContainer();
+  t.after(() => testDiBagContainer.close());
   const rule = field<void, object>('object', () => ({
     value: {
       get unsafe() {
@@ -186,7 +186,7 @@ test('opaque paths never invoke an accessor when inspecting descendants', async 
     },
     why: {},
   }));
-  const result = await bag
+  const result = await testDiBagContainer
     .resolve('pojo')
     .forInput<void>()
     .project({ obj: () => rule })
@@ -196,9 +196,9 @@ test('opaque paths never invoke an accessor when inspecting descendants', async 
 });
 
 test('numeric names use their string spelling, and projection keys must be own string properties', async (t) => {
-  const bag = app();
-  t.after(() => bag.close());
-  const make = bag.resolve('pojo').forInput<void>();
+  const testDiBagContainer = createTestDiBagContainer();
+  t.after(() => testDiBagContainer.close());
+  const make = testDiBagContainer.resolve('pojo').forInput<void>();
   const fieldHandle = field<void, string>('text', () => ({
     value: 'ok',
     why: {},
@@ -221,9 +221,9 @@ test('numeric names use their string spelling, and projection keys must be own s
 
 
 test('projection input contracts reject a provider that accepts a narrower input', async t => {
-  const bag = app();
-  t.after(() => bag.close());
-  const pojo = bag.resolve('pojo');
+  const testDiBagContainer = createTestDiBagContainer();
+  t.after(() => testDiBagContainer.close());
+  const pojo = testDiBagContainer.resolve('pojo');
   const upper = field<string, string>('upper', ctx => ({ value: ctx.input.toUpperCase(), why: {} }));
   const onlyStrings = pojo.forInput<string>().project({ upper: () => upper });
   // @ts-expect-error A consumer of this service may supply input 42.
@@ -236,9 +236,9 @@ test('projection input contracts reject a provider that accepts a narrower input
 });
 
 test('a scalar reading a failed nested field keeps the failure at its own output path', async t => {
-  const bag = app();
-  t.after(() => bag.close());
-  const make = bag.resolve('pojo').forInput<void>();
+  const testDiBagContainer = createTestDiBagContainer();
+  t.after(() => testDiBagContainer.close());
+  const make = testDiBagContainer.resolve('pojo').forInput<void>();
   const boom = new Error('price unavailable');
   const price = field<void, number>('private price', () => { throw boom; });
   const items = make.project({ internalPrice: () => price });
@@ -254,9 +254,9 @@ test('a scalar reading a failed nested field keeps the failure at its own output
 });
 
 test('reusing an outcome from another evaluation does not acquire its child path index', async t => {
-  const bag = app();
-  t.after(() => bag.close());
-  const make = bag.resolve('pojo').forInput<void>();
+  const testDiBagContainer = createTestDiBagContainer();
+  t.after(() => testDiBagContainer.close());
+  const make = testDiBagContainer.resolve('pojo').forInput<void>();
   const price = field<void, number>('price', () => ({ value: 7, why: {} }));
   const items = make.project({ internalPrice: () => price });
   let saved: import('../src/index.js').Present<{ internalPrice: number }>;
@@ -271,13 +271,13 @@ test('reusing an outcome from another evaluation does not acquire its child path
 });
 
 test('opaque explanations retain historical paths after mutation, including cyclic and aliased records', async t => {
-  const bag = app();
-  t.after(() => bag.close());
+  const testDiBagContainer = createTestDiBagContainer();
+  t.after(() => testDiBagContainer.close());
   const shared: Record<string, unknown> = { original: undefined };
   shared['self'] = shared;
   const payload = { aliases: [shared, shared] };
   const handle = field<void, typeof payload>('payload', () => ({ value: payload, why: {} }));
-  const result = await bag.resolve('pojo').forInput<void>().project({ payload: () => handle }).build({ input: undefined });
+  const result = await testDiBagContainer.resolve('pojo').forInput<void>().project({ payload: () => handle }).build({ input: undefined });
   delete shared['original'];
   shared['added'] = true;
   payload.aliases.pop();
@@ -289,20 +289,20 @@ test('opaque explanations retain historical paths after mutation, including cycl
 
 test('opaque explanations survive disposal of a returned proxy', async () => {
   const source = Proxy.revocable({ address: { street: 'Main' } }, {});
-  const bag = DiBag.createBuilder().withInstalledModules([pojoModule]).withServices({
+  const testDiBagContainer = DiBag.createBuilder().withInstalledModules([pojoDiBagModule]).withServices({
     addressBook: DiBag.providerWithDisposal({ provider: () => source.proxy, disposeService: () => source.revoke() }),
   }).buildContainer();
-  const address = field<void, { address: { street: string } }>('book', () => ({ value: bag.resolve('addressBook'), why: {} }));
-  const result = await bag.resolve('pojo').forInput<void>().project({ book: () => address }).build({ input: undefined });
-  await bag.close();
+  const address = field<void, { address: { street: string } }>('book', () => ({ value: testDiBagContainer.resolve('addressBook'), why: {} }));
+  const result = await testDiBagContainer.resolve('pojo').forInput<void>().project({ book: () => address }).build({ input: undefined });
+  await testDiBagContainer.close();
   assert.throws(() => Object.keys(result.value.book), TypeError);
   assert.equal(result.explain(['book', 'address', 'street'])?.nodes[0]?.label, 'book');
   assert.equal(result.explain(['book', 'missing']), undefined);
 });
 
 test('reflection-throwing proxies and class instances are leaves, and deep records do not overflow', async t => {
-  const bag = app();
-  t.after(() => bag.close());
+  const testDiBagContainer = createTestDiBagContainer();
+  t.after(() => testDiBagContainer.close());
   class Instance { readonly privateState = 1; }
   const unavailable = new Proxy({ privateState: true }, { ownKeys: () => { throw new Error('opaque'); } });
   let deep: object = { leaf: undefined };
@@ -310,7 +310,7 @@ test('reflection-throwing proxies and class instances are leaves, and deep recor
   for (let i = 0; i < depth; i++) deep = { child: deep };
   const payload = { instance: new Instance(), unavailable, deep };
   const handle = field<void, typeof payload>('payload', () => ({ value: payload, why: {} }));
-  const result = await bag.resolve('pojo').forInput<void>().project({ value: () => handle }).build({ input: undefined });
+  const result = await testDiBagContainer.resolve('pojo').forInput<void>().project({ value: () => handle }).build({ input: undefined });
   assert.ok(result.explain(['value', 'unavailable']));
   assert.equal(result.explain(['value', 'unavailable', 'privateState']), undefined);
   assert.equal(result.explain(['value', 'instance', 'privateState']), undefined);

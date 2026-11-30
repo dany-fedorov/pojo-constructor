@@ -1,17 +1,17 @@
 import { DiBag } from 'di-bag';
-import { pojoModule } from 'pojo-constructor';
-import { settingsModule, type PolicyReader } from './di-bag-settings.js';
+import { pojoDiBagModule } from 'pojo-constructor';
+import { settingsDiBagModule, type PolicyReader } from './settings.di-bag-module.js';
 
-const feature = DiBag.createBuilder().withInstalledModules([pojoModule, settingsModule]);
+const feature = DiBag.createBuilder().withInstalledModules([pojoDiBagModule, settingsDiBagModule]);
 // @ts-expect-error The host must satisfy the feature's policy requirement.
 feature.verifyGraphAtCompileTime() satisfies void;
 
 export async function checkPublicContract(policy: PolicyReader) {
-  const app = feature.withServices({ policy: () => policy }).buildContainer();
+  const appDiBagContainer = feature.withServices({ policy: () => policy }).buildContainer();
   try {
     // @ts-expect-error The feature exports its projection and keeps budget private.
-    app.resolve('budget');
-    const selected = app.resolve('settings').select('canSend');
+    appDiBagContainer.resolve('budget');
+    const selected = appDiBagContainer.resolve('settings').select('canSend');
     // @ts-expect-error A tenant input must be a string.
     await selected.build({ input: 5 });
     const result = await selected.build({ input: 'acme' });
@@ -20,6 +20,6 @@ export async function checkPublicContract(policy: PolicyReader) {
     result.value.budget;
     return canSend;
   } finally {
-    await app.close();
+    await appDiBagContainer.close();
   }
 }

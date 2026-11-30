@@ -173,7 +173,7 @@ test('inspect distinguishes omission from present undefined and read rejects omi
 test('escaped contexts cannot acquire dependencies after resolution', async () => {
   let context: FieldContext<void> | undefined;
   let calls = 0;
-  const child = field<void, number>('child', () => ({
+  const childDiBagContainer = field<void, number>('child', () => ({
     value: ++calls,
     why: {},
   }));
@@ -184,7 +184,7 @@ test('escaped contexts cannot acquire dependencies after resolution', async () =
   const table = new EvaluationTable();
   const out = await table.evaluate(root, undefined, identity);
   await assert.rejects(
-    async () => context!.read(child),
+    async () => context!.read(childDiBagContainer),
     /active|finished|closed/i,
   );
   assert.equal(calls, 0);
@@ -211,12 +211,12 @@ test('evidence is copied, deeply frozen and preserves JSON keys including __prot
 
 test('nested projections distinguish independent cache strategies with colliding keys', async (t) => {
   const { DiBag } = await import('di-bag');
-  const { pojoModule } = await import('../src/pojoModule.js');
-  const bag = DiBag.createBuilder()
-    .withInstalledModules([pojoModule])
+  const { pojoDiBagModule } = await import('../src/pojo.di-bag-module.js');
+  const testDiBagContainer = DiBag.createBuilder()
+    .withInstalledModules([pojoDiBagModule])
     .buildContainer();
-  t.after(() => bag.close());
-  const make = bag.resolve('pojo').forInput<string>();
+  t.after(() => testDiBagContainer.close());
+  const make = testDiBagContainer.resolve('pojo').forInput<string>();
   const recurse: Field<string, string> = field('resolve', async (ctx) => {
     if (ctx.input === 'b') return { value: 'inner', why: {} };
     const result = await ctx.build(inner, { input: 'b' });
@@ -232,13 +232,13 @@ test('reads already started finish before a result is published', async () => {
   const gate = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const child = field<void, number>('child', async () => {
+  const childDiBagContainer = field<void, number>('child', async () => {
     await gate;
     return { value: 2, why: {} };
   });
   const why = { version: 'first' };
   const root = field<void, number>('root', (ctx) => {
-    void ctx.read(child);
+    void ctx.read(childDiBagContainer);
     queueMicrotask(() => {
       why.version = 'later';
       release();
@@ -309,9 +309,9 @@ test('optional undefined markers follow plain strict TypeScript presence semanti
 
 test('a projection cache key accepts every input that its field rules can read', async () => {
   const { DiBag } = await import('di-bag');
-  const { pojoModule } = await import('../src/pojoModule.js');
-  const bag = DiBag.createBuilder()
-    .withInstalledModules([pojoModule])
+  const { pojoDiBagModule } = await import('../src/pojo.di-bag-module.js');
+  const testDiBagContainer = DiBag.createBuilder()
+    .withInstalledModules([pojoDiBagModule])
     .buildContainer();
   try {
     const leaf = field<unknown, number>('leaf', () => ({ value: 1, why: {} }));
@@ -319,7 +319,7 @@ test('a projection cache key accepts every input that its field rules can read',
       value: await ctx.read(leaf, {}),
       why: {},
     }));
-    const make = bag.resolve('pojo').forInput<string>();
+    const make = testDiBagContainer.resolve('pojo').forInput<string>();
     // @ts-expect-error this resolver can supply a non-string input to the projection cache
     make.project({ wide: () => wide }, { cacheKey: (s) => s.toUpperCase() });
     const text = field<string, number>('text', (ctx) => ({
@@ -338,7 +338,7 @@ test('a projection cache key accepts every input that its field rules can read',
       narrow: 2,
     });
   } finally {
-    await bag.close();
+    await testDiBagContainer.close();
   }
 });
 
