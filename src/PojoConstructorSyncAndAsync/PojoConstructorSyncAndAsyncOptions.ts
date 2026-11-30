@@ -1,5 +1,7 @@
+import type { FieldFailureContext } from './errors';
 import type {
   PojoConstructorSyncAndAsyncProps,
+  PojoConstructorSyncAndAsyncUnboxedProps,
   PojoKeyProcessingStage,
 } from './PojoConstructorSyncAndAsyncProps';
 
@@ -9,57 +11,88 @@ export type PojoConstructorOptionsCatchFn = {
   keySequentialIndex: number | null;
 };
 
-export type PojoConstructorSyncAndAsyncOptions<
+export type SyncFieldErrorHandler = (
+  error: unknown,
+  context: FieldFailureContext,
+) => void | undefined;
+export type AsyncFieldErrorHandler = (
+  error: unknown,
+  context: FieldFailureContext,
+) => void | PromiseLike<void>;
+
+type SyncAndAsyncOptionsFor<
   Pojo extends object,
-  CtorInput = undefined,
-  M = unknown,
+  Input = undefined,
+  Metadata = unknown,
+  Fields extends object = PojoConstructorSyncAndAsyncProps<
+    Pojo,
+    Input,
+    Metadata
+  >,
 > = {
-  /**
-   * A function that produces a list of string property names that should be applied to the Pojo Constructor.
-   *
-   * @default
-   * By default, `extractMethodKeysForPojoConstructorInstance` function is applied.<br>
-   * It works like this:
-   * - Use Object.getOwnPropertyNames on ctor
-   * - Keep only typeof "function" properties and exclude "constructor" property
-   * - Exclude keys that are not string
-   * - Recur for prototype of ctor
-   */
+  /** Fields to assemble, in caller-supplied order. An empty list assembles no fields. */
+  outputFields?: readonly Extract<keyof Pojo, string>[];
+  /** Orders selected fields before evaluation. Defaults to alphabetical order for automatic selection. */
+  compareFields?: (
+    left: Extract<keyof Pojo, string>,
+    right: Extract<keyof Pojo, string>,
+  ) => number;
+  /** @deprecated Supply outputFields for the build. */
   keys?: () => Extract<keyof Pojo, string>[];
-  /**
-   * A function that takes property names produces either by `keys` function or by default `extractMethodKeysForPojoConstructorInstance` function
-   * and returns them sorted.
-   * Property names will be processed in this order, unless `concurrency` option is set.
-   *
-   * @default
-   * By default, property names are sorted lexicographically.
-   */
+  /** @deprecated Use compareFields. */
   sortKeys?: (
     keys: Extract<keyof Pojo, string>[],
   ) => Extract<keyof Pojo, string>[];
-  /**
-   * Minimum num value is `1`.
-   *
-   * If this option is set, uses [p-map](https://www.npmjs.com/package/p-map) to process properties in async mode.
-   * This is passed through as `concurrency` option of [p-map](https://www.npmjs.com/package/p-map) lib.
-   */
+  /** Concurrent top-level async fields. Defaults to 1. Accepts a positive integer or Infinity. */
   concurrency?: number;
-  /**
-   * Function that should produce a cache key from constructor input.
-   * Used by `cachingProxy` to only evaluate property once.
-   * Default is identity function - `(x) => x`
-   */
-  cacheKeyFromConstructorInput?: (input: CtorInput) => unknown;
-  /**
-   * Is called when property constructor method throws an error.
-   */
+  /** Computes the identity used to share field work within one build. Defaults to the input itself. */
+  cacheKeyFromConstructorInput?: (input: Input) => unknown;
+  /** Returning normally omits the failed field. Throw to fail the build. */
+  onFieldErrorSync?: SyncFieldErrorHandler;
+  /** The build waits for this handler. Throw or reject to fail the build. */
+  onFieldErrorAsync?: AsyncFieldErrorHandler;
+  /** @deprecated Use onFieldErrorSync or onFieldErrorAsync. */
   catch?: (caught: unknown, options: PojoConstructorOptionsCatchFn) => unknown;
+  /** Name exposed to field resolvers and used in diagnostic logging. */
+  buildName?: string;
+  /** @deprecated Use buildName. */
   name?: string;
+  /** Wraps the declared field representation before adaptation. */
+  fieldDecorators?: readonly ((fields: Fields) => Fields)[];
+  /** @deprecated Use fieldDecorators for the declared field representation. */
   propsDecorators?: ((
-    obj: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput, M>,
-  ) => PojoConstructorSyncAndAsyncProps<Pojo, CtorInput, M>)[];
+    obj: PojoConstructorSyncAndAsyncProps<Pojo, Input, Metadata>,
+  ) => PojoConstructorSyncAndAsyncProps<Pojo, Input, Metadata>)[];
   /** @deprecated Use propsDecorators. */
   _experimental_syncAndAsyncPropsDecorators?: ((
-    obj: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput, M>,
-  ) => PojoConstructorSyncAndAsyncProps<Pojo, CtorInput, M>)[];
+    obj: PojoConstructorSyncAndAsyncProps<Pojo, Input, Metadata>,
+  ) => PojoConstructorSyncAndAsyncProps<Pojo, Input, Metadata>)[];
 };
+
+export type PojoConstructorSyncAndAsyncBoxedOptions<
+  Pojo extends object,
+  Input = undefined,
+  Metadata = unknown,
+> = SyncAndAsyncOptionsFor<Pojo, Input, Metadata>;
+
+export type PojoConstructorSyncAndAsyncPlainOptions<
+  Pojo extends object,
+  Input = undefined,
+> = SyncAndAsyncOptionsFor<
+  Pojo,
+  Input,
+  unknown,
+  PojoConstructorSyncAndAsyncUnboxedProps<Pojo, Input>
+>;
+
+/** @deprecated Use the corresponding BoxedOptions or PlainOptions type. */
+export type PojoConstructorSyncAndAsyncOptions<
+  Pojo extends object,
+  Input = undefined,
+  Metadata = unknown,
+  Fields extends object = PojoConstructorSyncAndAsyncProps<
+    Pojo,
+    Input,
+    Metadata
+  >,
+> = SyncAndAsyncOptionsFor<Pojo, Input, Metadata, Fields>;

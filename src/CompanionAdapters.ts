@@ -1,3 +1,4 @@
+import { PojoConstructorError } from './PojoConstructorSyncAndAsync/errors';
 import type { PojoAsyncResult } from './PojoConstructorSyncAndAsync/PojoConstructorSyncAndAsyncProps';
 
 /** The acquisition methods accepted from sas-box. */
@@ -11,7 +12,10 @@ type SasBoxModes<Sync, Async> = {
   async: () => Promise<Async>;
 };
 
-/** Adapts acquisition modes while preserving the original receiver and result. */
+/**
+ * Adapts supplied SAS Box operations and preserves their receiver.
+ * Acquires lazily. The sync result is returned verbatim, even if it is a promise.
+ */
 export function fromSasBox<Sync, Async = Sync>(
   source: SasBoxSource<Sync, Async> & { readonly sync: () => Sync },
 ): SasBoxModes<Sync, Async>;
@@ -36,27 +40,60 @@ type Presence<T> =
   | { readonly present: true; readonly value: T };
 
 /** The snapshot structure supplied by val-box. */
-export type ValBoxSnapshot<V, M> = {
+export type ValBoxSnapshot<V, Metadata> = {
   readonly value: Presence<V>;
-  readonly metadata: Presence<M>;
+  readonly metadata: Presence<Metadata>;
   readonly alias: string | null;
 };
 
+/** A required snapshot value was absent. */
+export class ValBoxSnapshotEmptyError extends PojoConstructorError {
+  constructor() {
+    super('ValBox snapshot has no value');
+    this.name = 'ValBoxSnapshotEmptyError';
+  }
+}
+
+type SnapshotChannel<Key extends string, Channel> = [Channel] extends [
+  { readonly present: true; readonly value: infer Value },
+]
+  ? Record<Key, Value>
+  : Partial<
+      Record<
+        Key,
+        Extract<Channel, { present: true }> extends infer Present
+          ? Present extends { value: infer Value }
+            ? Value
+            : never
+          : never
+      >
+    >;
+
 /** Converts independent value and metadata presence. The snapshot alias is ignored. */
-export function fromValBox<V, M>(
-  snapshot: ValBoxSnapshot<V, M>,
+export function fromValBoxSnapshot<
+  Snapshot extends ValBoxSnapshot<unknown, unknown>,
+>(
+  snapshot: Snapshot,
+  options?: { requireValue?: false },
+): SnapshotChannel<'value', Snapshot['value']> &
+  SnapshotChannel<'metadata', Snapshot['metadata']>;
+export function fromValBoxSnapshot<V, Metadata>(
+  snapshot: ValBoxSnapshot<V, Metadata>,
   options: { requireValue: true },
-): { value: V; metadata?: M };
-export function fromValBox<V, M>(
-  snapshot: ValBoxSnapshot<V, M>,
+): { value: V; metadata?: Metadata };
+export function fromValBoxSnapshot<V, Metadata>(
+  snapshot: ValBoxSnapshot<V, Metadata>,
   options?: { requireValue?: boolean },
-): { value?: V; metadata?: M };
-export function fromValBox<V, M>(
-  { value, metadata }: ValBoxSnapshot<V, M>,
+): { value?: V; metadata?: Metadata };
+export function fromValBoxSnapshot<V, Metadata>(
+  { value, metadata }: ValBoxSnapshot<V, Metadata>,
   options?: { requireValue?: boolean },
-): { value?: V; metadata?: M } {
+): { value?: V; metadata?: Metadata } {
   const result = metadata.present ? { metadata: metadata.value } : {};
   if (value.present) return { value: value.value, ...result };
-  if (options?.requireValue) throw new Error('ValBox snapshot has no value');
+  if (options?.requireValue) throw new ValBoxSnapshotEmptyError();
   return result;
 }
+
+/** @deprecated Use fromValBoxSnapshot. */
+export const fromValBox = fromValBoxSnapshot;

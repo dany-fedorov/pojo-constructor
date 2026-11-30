@@ -13,7 +13,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     };
     const pojo = constructPojoFromInstance(c).sync();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string",
           "b": 123,
@@ -38,7 +38,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     const c = new C();
     const pojo = constructPojoFromInstance(c).sync();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string",
           "b": 123,
@@ -65,7 +65,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     const c = new C();
     const pojo = constructPojoFromInstance(c).sync();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string",
           "b": 123,
@@ -88,7 +88,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     };
     const pojo1 = constructPojoFromInstance(c, true).sync();
     expect(pojo1).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string-truthy-variant",
           "b": 123,
@@ -97,7 +97,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     `);
     const pojo2 = constructPojoFromInstance(c, false).sync();
     expect(pojo2).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string-falsy-variant",
           "b": 321,
@@ -113,7 +113,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     };
     const pojo = await constructPojoFromInstance(c).async();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string",
           "b": 123,
@@ -141,9 +141,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
 
       b(
         _: any,
-        {
-          cache: cachingProxy,
-        }: PojoConstructorSyncAndAsyncHelpersHost<O>,
+        { cache: cachingProxy }: PojoConstructorSyncAndAsyncHelpersHost<O>,
       ) {
         return {
           sync: () => {
@@ -155,9 +153,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
 
       c(
         _: any,
-        {
-          cache: cachingProxy,
-        }: PojoConstructorSyncAndAsyncHelpersHost<O>,
+        { cache: cachingProxy }: PojoConstructorSyncAndAsyncHelpersHost<O>,
       ) {
         return {
           sync: () => {
@@ -171,7 +167,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     const c = new C();
     const pojo = constructPojoFromInstance(c).sync();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string",
           "b": "a-string",
@@ -224,7 +220,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     const c = new C();
     const pojo = constructPojoFromInstance(c).sync();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string",
           "b": "a-string",
@@ -256,9 +252,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
 
       b(
         _: any,
-        {
-          cache: cachingProxy,
-        }: PojoConstructorSyncAndAsyncHelpersHost<O>,
+        { cache: cachingProxy }: PojoConstructorSyncAndAsyncHelpersHost<O>,
       ) {
         return {
           async: async () => {
@@ -270,9 +264,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
 
       c(
         _: any,
-        {
-          cache: cachingProxy,
-        }: PojoConstructorSyncAndAsyncHelpersHost<O>,
+        { cache: cachingProxy }: PojoConstructorSyncAndAsyncHelpersHost<O>,
       ) {
         return {
           async: () => {
@@ -286,7 +278,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     const c = new C();
     const pojo = await constructPojoFromInstance(c).async();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string",
           "b": "a-string",
@@ -339,7 +331,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     const c = new C();
     const pojo = await constructPojoFromInstance(c).async();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string",
           "b": "a-string",
@@ -383,7 +375,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     };
     const pojo1 = constructPojoFromInstance(c, true).sync();
     expect(pojo1).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string-truthy-variant",
           "b": "a-string-falsy-variant",
@@ -394,7 +386,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     expect(acounter).toBe(2);
     const pojo2 = constructPojoFromInstance(c, false).sync();
     expect(pojo2).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string-falsy-variant",
           "b": "a-string-truthy-variant",
@@ -525,7 +517,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
 
     const pojo = await constructPojoFromInstance(new C(), true).async();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string-true",
           "b": "a-string-true",
@@ -655,7 +647,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
       sortKeys: (keys) => keys.slice().sort((a, b) => (a > b ? -1 : 1)),
     }).async();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a",
           "b": "b",
@@ -808,7 +800,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
 
     const pojo = await constructPojoFromInstance(new C(), true).async();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string-true",
           "b": "a-string-true",
@@ -935,7 +927,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
       sortKeys: (keys) => keys.slice().sort((a, b) => (a > b ? -1 : 1)),
     }).async();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a",
           "b": "b",
@@ -1090,7 +1082,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
       sortKeys: (keys) => keys.slice().sort((a, b) => (a > b ? -1 : 1)),
     }).sync();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string-true",
           "b": "a-string-true",
@@ -1153,7 +1145,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     const c = new C();
     const pojo = constructPojoFromInstance(c, true).sync();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-true",
           "b": "a-true",
@@ -1188,7 +1180,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     const c = new C();
     const pojo = constructPojoFromInstance(c, true).sync();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-true",
           "b": "a-true",
@@ -1208,7 +1200,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
       concurrency: 100,
     }).async();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string",
           "b": 123,
@@ -1258,7 +1250,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
       concurrency: 100,
     }).async();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string",
           "b": "a-string",
@@ -1313,7 +1305,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
       concurrency: 100,
     }).async();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string",
           "b": "a-string",
@@ -1336,9 +1328,9 @@ describe('PojoConstructorProps + pojoFrom', function () {
       constructPojoFromInstance(c).sync();
     } catch (caught) {
       expect(caught).toMatchInlineSnapshot(`
-        [Error: PojoConstructor_errorCatchingProxy_decoratorFn->sync: Could not resolve property "b"
-        PojoConstructor_errorCatchingProxy_decoratorFn->sync: - Result of "b" method does not have "sync" property
-        PojoConstructor_errorCatchingProxy_decoratorFn->sync: - Result - {}]
+        [PojoConstructorCannotSyncResolveError: PojoConstructor_errorCatchingProxy_decoratorFn->sync: Could not resolve field "b"
+        PojoConstructor_errorCatchingProxy_decoratorFn->sync: - The resolver for "b" does not have "sync" as a callable operation
+        PojoConstructor_errorCatchingProxy_decoratorFn->sync: - Acquisition: {}]
       `);
     }
   });
@@ -1357,7 +1349,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
       keys: () => ['a'],
     }).sync();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string",
         },
@@ -1403,7 +1395,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     };
     const pojoControl = constructPojoFromInstance(c, { key: true }).sync();
     expect(pojoControl).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-true",
           "b": "a-false",
@@ -1432,7 +1424,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
       },
     ).sync();
     expect(pojoTest).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-true",
           "b": "a-false",
@@ -1463,7 +1455,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
       concurrency: 10,
     }).async();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-string",
           "b": "a-string",
@@ -1486,9 +1478,9 @@ describe('PojoConstructorProps + pojoFrom', function () {
       await constructPojoFromInstance(c).async();
     } catch (caught) {
       expect(caught).toMatchInlineSnapshot(`
-        [Error: PojoConstructor_errorCatchingProxy_decoratorFn->async: Could not resolve property "a"
-        PojoConstructor_errorCatchingProxy_decoratorFn->async: - Result of "a" method does not have neither "async" nor "sync" properties
-        PojoConstructor_errorCatchingProxy_decoratorFn->async: - Result - {}]
+        [PojoConstructorCannotAsyncResolveError: PojoConstructor_errorCatchingProxy_decoratorFn->async: Could not resolve field "a"
+        PojoConstructor_errorCatchingProxy_decoratorFn->async: - The resolver for "a" must provide a callable "async" or "sync" operation
+        PojoConstructor_errorCatchingProxy_decoratorFn->async: - Acquisition: {}]
       `);
     }
   });
@@ -1507,9 +1499,9 @@ describe('PojoConstructorProps + pojoFrom', function () {
       constructPojoFromInstance(c).sync();
     } catch (caught) {
       expect(caught).toMatchInlineSnapshot(`
-        [Error: PojoConstructor_errorCatchingProxy_decoratorFn->sync: Could not resolve property "a"
-        PojoConstructor_errorCatchingProxy_decoratorFn->sync: - Result of "a" method does not have "sync" property
-        PojoConstructor_errorCatchingProxy_decoratorFn->sync: - Result - {}]
+        [PojoConstructorCannotSyncResolveError: PojoConstructor_errorCatchingProxy_decoratorFn->sync: Could not resolve field "a"
+        PojoConstructor_errorCatchingProxy_decoratorFn->sync: - The resolver for "a" does not have "sync" as a callable operation
+        PojoConstructor_errorCatchingProxy_decoratorFn->sync: - Acquisition: {}]
       `);
     }
   });
@@ -1776,10 +1768,9 @@ describe('PojoConstructorProps + pojoFrom', function () {
     try {
       await constructPojoFromInstance(c, undefined).async();
     } catch (caught) {
-      expect(caught).toMatchInlineSnapshot(`
-        [Error: PojoConstructorNonErrorCaughtWrapperError: Caught non error object when resolving "a" key in "key-method"
-        PojoConstructorNonErrorCaughtWrapperError: - Caught object: "I'm thrown, but I'm not an error"]
-      `);
+      expect(caught).toMatchInlineSnapshot(
+        `[PojoConstructorNonErrorCaughtWrapperError: Caught a non-Error value while resolving field "a" at "key-method": - Thrown value: "I'm thrown, but I'm not an error"]`,
+      );
     }
 
     const caughtArr: any[] = [];
@@ -1792,8 +1783,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     expect(caughtArr).toMatchInlineSnapshot(`
       Array [
         Object {
-          "caught": [Error: PojoConstructorNonErrorCaughtWrapperError: Caught non error object when resolving "a" key in "key-method"
-      PojoConstructorNonErrorCaughtWrapperError: - Caught object: "I'm thrown, but I'm not an error"],
+          "caught": [PojoConstructorNonErrorCaughtWrapperError: Caught a non-Error value while resolving field "a" at "key-method": - Thrown value: "I'm thrown, but I'm not an error"],
           "options": Object {
             "key": "a",
             "keySequentialIndex": null,
@@ -1806,8 +1796,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
           },
         },
         Object {
-          "caught": [Error: PojoConstructorNonErrorCaughtWrapperError: Caught non error object when resolving "a" key in "key-method"
-      PojoConstructorNonErrorCaughtWrapperError: - Caught object: "I'm thrown, but I'm not an error"],
+          "caught": [PojoConstructorNonErrorCaughtWrapperError: Caught a non-Error value while resolving field "a" at "key-method": - Thrown value: "I'm thrown, but I'm not an error"],
           "options": Object {
             "key": "b",
             "keySequentialIndex": null,
@@ -1846,10 +1835,9 @@ describe('PojoConstructorProps + pojoFrom', function () {
     try {
       await constructPojoFromInstance(c, undefined).async();
     } catch (caught) {
-      expect(caught).toMatchInlineSnapshot(`
-        [Error: PojoConstructorNonErrorCaughtWrapperError: Caught non error object when resolving "a" key in "key-method"
-        PojoConstructorNonErrorCaughtWrapperError: - Caught object: "I'm thrown, but I'm not an error"]
-      `);
+      expect(caught).toMatchInlineSnapshot(
+        `[PojoConstructorNonErrorCaughtWrapperError: Caught a non-Error value while resolving field "a" at "key-method": - Thrown value: "I'm thrown, but I'm not an error"]`,
+      );
     }
 
     const caughtArr: any[] = [];
@@ -1862,8 +1850,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     expect(caughtArr).toMatchInlineSnapshot(`
       Array [
         Object {
-          "caught": [Error: PojoConstructorNonErrorCaughtWrapperError: Caught non error object when resolving "a" key in "key-method"
-      PojoConstructorNonErrorCaughtWrapperError: - Caught object: "I'm thrown, but I'm not an error"],
+          "caught": [PojoConstructorNonErrorCaughtWrapperError: Caught a non-Error value while resolving field "a" at "key-method": - Thrown value: "I'm thrown, but I'm not an error"],
           "options": Object {
             "key": "a",
             "keySequentialIndex": null,
@@ -1908,7 +1895,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
 
     const pojo = constructPojoSyncAndAsync(C, 321).sync();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-field-321",
           "b": "a-field-321",
@@ -1948,7 +1935,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
 
     const pojo = constructPojoSyncAndAsync(C, 321).sync();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-field-321---private-method-by-symbol-result---private-value-by-symbol-result---private-method-by-symbol-result---private-value-by-symbol-result",
           "b": "a-field-321---private-method-by-symbol-result---private-value-by-symbol-result---private-method-by-symbol-result---private-value-by-symbol-result",
@@ -1981,7 +1968,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
     // @ts-expect-error
     const pojo = constructPojoSyncAndAsync(C, 321).sync();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "a": "a-field-321---simple-prop-value---simple-prop-value",
           "b": "a-field-321---simple-prop-value---simple-prop-value",
@@ -2028,7 +2015,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
       },
     }).async();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "c": "c-string",
         },
@@ -2104,7 +2091,7 @@ describe('PojoConstructorProps + pojoFrom', function () {
       },
     }).async();
     expect(pojo).toMatchInlineSnapshot(`
-      PojoHost {
+      PojoBuildResult {
         "value": Object {
           "c": "c-string",
         },

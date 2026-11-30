@@ -1,6 +1,13 @@
 import {
+  createFieldReadsAdapter,
+  adaptConstructor,
+  adaptFieldResolver,
+  adaptFieldReads,
+  PojoConstructorCannotSyncResolveError,
+  adaptFieldDefinitions,
+  UnknownOutputFieldError,
   PojoConstructorAdapters,
-  PojoConstructorDecorators,
+  decorateFieldResolvers,
   PojoConstructorSyncAndAsyncBoxedProps as PojoConstructorSyncAndAsyncProps,
   PojoConstructorAsyncBoxed as PojoConstructorAsync,
   PojoConstructorSyncBoxed as PojoConstructorSync,
@@ -58,6 +65,7 @@ describe('PojoConstructorAdapters.proxy', function () {
     try {
       PojoConstructorAdapters.proxy({
         src: 'async',
+        // @ts-expect-error Async-only fields cannot be converted to sync.
         dst: 'sync',
       });
     } catch (caught) {
@@ -262,6 +270,7 @@ describe('PojoConstructorAdapters.props', function () {
     try {
       PojoConstructorAdapters.props({
         src: 'async',
+        // @ts-expect-error Async-only fields cannot be converted to sync.
         dst: 'sync',
       });
     } catch (caught) {
@@ -467,6 +476,7 @@ describe('PojoConstructorAdapters.pojoConstructor', function () {
     try {
       PojoConstructorAdapters.pojoConstructor({
         src: 'async',
+        // @ts-expect-error Async-only fields cannot be converted to sync.
         dst: 'sync',
       });
     } catch (caught) {
@@ -722,14 +732,18 @@ describe('public field representation contracts', () => {
       flag: () => false,
       copy: (_, { cache }) => cache.flag(),
     });
-    const withSource = PojoConstructorDecorators.props<Props>((target, key) => {
-      return (...args: Parameters<Props[typeof key]>) =>
+    const addSource =
+      (resolve: Props['flag'], fieldName: keyof Props): Props['flag'] =>
+      (...args) =>
         PojoConstructorSyncAndAsync.sasFromSync(() => ({
           ...PojoConstructorSyncAndAsync.resolveSasToResultSync(
-            target[key](...args),
+            resolve(...args),
           ),
-          metadata: key,
+          metadata: fieldName,
         }));
+    const withSource = decorateFieldResolvers<Props>({
+      flag: addSource,
+      copy: addSource,
     });
     const ctor = new PojoConstructorSyncAndAsync(props, {
       _experimental_syncAndAsyncPropsDecorators: [withSource],
@@ -863,16 +877,17 @@ test('both combined unboxed implementations stay lazy and available through the 
 test('constructor-wide decorators compose in order', async () => {
   type Props = PojoConstructorSyncAndAsyncProps<{ label: string }>;
   const suffix = (text: string) =>
-    PojoConstructorDecorators.props<Props>(
-      (target, key) =>
-        (...args: Parameters<Props[typeof key]>) =>
+    decorateFieldResolvers<Props>({
+      label:
+        (resolve) =>
+        (...args) =>
           PojoConstructorSyncAndAsync.sasFromSync(() => ({
             value:
               PojoConstructorSyncAndAsync.resolveSasToValueSync(
-                target[key](...args),
+                resolve(...args),
               ) + text,
           })),
-    );
+    });
   const ctor = new PojoConstructorSyncAndAsync(
     { label: () => ({ sync: () => ({ value: 'start' }) }) },
     { propsDecorators: [suffix('-1'), suffix('-2')] },
@@ -1048,4 +1063,218 @@ test('an adapted async constructor rejects a synchronous build setup failure', a
     dst: 'async',
   })(source);
   await expect(adapted.pojo()).rejects.toBe(error);
+});
+
+test('plain adaptation exposes only visible own fields without inventing inherited values', () => {
+  type Data = { actual: number; toString?: () => string; draft?: number };
+  const source: Data = Object.assign(Object.create({ inherited: 8 }), {
+    actual: 1,
+  });
+  const fields = adaptFieldDefinitions({
+    src: 'plain',
+    dst: 'sync-boxed',
+  })<Data>(source, {
+    metadata: { toString: 'missing value' },
+    variants: { trial: { value: { actual: 2, draft: 3 } } },
+  });
+  expect(Reflect.has(fields, 'actual')).toBe(true);
+  expect(Reflect.has(fields, 'draft')).toBe(true);
+  expect(Reflect.has(fields, 'inherited')).toBe(false);
+  expect(Object.getOwnPropertyDescriptor(fields, 'missing')).toBeUndefined();
+  expect(Reflect.get(fields, 'missing')).toBeUndefined();
+  const ctor = new PojoConstructorSync<Data>(fields);
+  const result = ctor.buildSync();
+  expect(result.value).toEqual({ actual: 1 });
+  expect(result.inspectFieldAt(['toString'])).toEqual({
+    value: { present: false },
+    metadata: { present: true, value: 'missing value' },
+  });
+  expect(result.variantNamed('trial')?.value).toEqual({ actual: 2, draft: 3 });
+  expect(() =>
+    Reflect.apply(ctor.buildSync, ctor, [
+      {
+        options: { outputFields: ['missing'] },
+      },
+    ]),
+  ).toThrow(UnknownOutputFieldError);
+});
+
+test('converting combined reads to sync reports unavailable acquisition by field', () => {
+  const convert = adaptFieldReads({
+    src: 'sync-and-async-boxed',
+    dst: 'sync-boxed',
+  });
+  const fields = convert<{ policy: number }>({
+    policy: () => ({ async: async () => ({ value: 1 }) }),
+  });
+  expect(() => fields.policy()).toThrow(PojoConstructorCannotSyncResolveError);
+});
+
+test('a single adapted field can inspect and invoke sibling definitions', async () => {
+  type Output = { list: string; sibling: number };
+  const list = adaptFieldResolver({ src: 'sync-plain', dst: 'async-boxed' })<
+    Output,
+    'list'
+  >(
+    'list',
+    (input, host) =>
+      Object.keys(host.fieldDefinitions).sort().join('/') +
+      ':' +
+      host.fieldDefinitions.sibling(input, host),
+  );
+  const boxed = new PojoConstructorAsync<Output>({
+    list,
+    sibling: adaptFieldResolver({ src: 'sync-plain', dst: 'async-boxed' })<
+      Output,
+      'sibling'
+    >('sibling', () => 8),
+  });
+  await expect(boxed.buildAsync()).resolves.toMatchObject({
+    value: { list: 'list/sibling:8', sibling: 8 },
+  });
+});
+
+test('lifting a sync constructor carries its error collector into async builds', async () => {
+  const error = new Error('failed to load');
+  const collected: string[] = [];
+  const source = new PojoConstructorSync<{ good: number; bad: number }>(
+    {
+      good: () => ({ value: 3 }),
+      bad: () => {
+        throw error;
+      },
+    },
+    {
+      onFieldErrorSync: (caught, { fieldName }) => {
+        expect(caught).toBe(error);
+        collected.push(fieldName);
+      },
+    },
+  );
+  const lifted = adaptConstructor({ src: 'sync-boxed', dst: 'async-boxed' })(
+    source,
+  );
+  await expect(lifted.buildAsync()).resolves.toMatchObject({
+    value: { good: 3 },
+  });
+  const combined = adaptConstructor({
+    src: 'sync-boxed',
+    dst: 'sync-and-async-boxed',
+  })(source).prepareBuild();
+  expect(combined.buildSync().value).toEqual({ good: 3 });
+  await expect(combined.buildAsync()).resolves.toMatchObject({
+    value: { good: 3 },
+  });
+  expect(collected).toEqual(['bad', 'bad', 'bad']);
+});
+
+test('composed decorators retain wrapper state and allocate once per source method', () => {
+  let wrappers = 0;
+  const decorate = decorateFieldResolvers<{ field(): number }>({
+    field: (resolve) => {
+      wrappers++;
+      let reads = 0;
+      return () => resolve() + ++reads;
+    },
+  });
+  const base = { field: () => 0 };
+  let fields = base;
+  for (let depth = 0; depth < 8; depth++) fields = decorate(fields);
+  expect(fields.field).toBe(fields.field);
+  expect(fields.field()).toBe(8);
+  expect(fields.field()).toBe(16);
+  expect(wrappers).toBe(8);
+  base.field = () => 100;
+  expect(fields.field()).toBe(108);
+  expect(wrappers).toBe(16);
+});
+
+test('one-off decoration and plain field adaptation infer their field signature', () => {
+  const amount = adaptFieldResolver({ src: 'plain', dst: 'sync-boxed' })(
+    'amount',
+    3,
+  );
+  const fields = decorateFieldResolvers(
+    { amount },
+    {
+      amount:
+        (resolve) =>
+        (...args) => {
+          const result = resolve(...args);
+          const value: number = result.value;
+          return { value: value + 1 };
+        },
+    },
+  );
+  expect(new PojoConstructorSync(fields).buildSync().value).toEqual({
+    amount: 4,
+  });
+});
+
+test('lifting through an async adapter preserves sync-safe resolver decorators in both modes', async () => {
+  const definitions = adaptFieldDefinitions({
+    src: 'sync-boxed',
+    dst: 'async-boxed',
+  })<{ amount: number }>({
+    amount: () => ({ value: 4 }),
+  });
+  let calls = 0;
+  const decorated = decorateFieldResolvers(definitions, {
+    amount:
+      (resolve) =>
+      (...args) => {
+        calls++;
+        return resolve(...args);
+      },
+  });
+  const combined = adaptFieldDefinitions({
+    src: 'async-boxed',
+    dst: 'sync-and-async-boxed',
+  })(decorated);
+  const build = new PojoConstructorSyncAndAsync<{ amount: number }>(
+    combined,
+  ).prepareBuild();
+  expect(build.buildSync().value).toEqual({ amount: 4 });
+  expect((await build.buildAsync()).value).toEqual({ amount: 4 });
+  expect(calls).toBe(2);
+});
+
+test('an async decorator stays available without pretending it can run synchronously', async () => {
+  const definitions = adaptFieldDefinitions({
+    src: 'sync-plain',
+    dst: 'async-plain',
+  })<{ amount: number }>({ amount: () => 5 });
+  const decorated = decorateFieldResolvers(definitions, {
+    amount:
+      (resolve) =>
+      async (...args) =>
+        (await resolve(...args)) + 2,
+  });
+  const combined = adaptFieldDefinitions({
+    src: 'async-plain',
+    dst: 'sync-and-async-boxed',
+  })(decorated);
+  const build = new PojoConstructorSyncAndAsync<{ amount: number }>(
+    combined,
+  ).prepareBuild();
+  expect(() => build.buildSync()).toThrow(/decorat/i);
+  await expect(build.buildAsync()).resolves.toMatchObject({
+    value: { amount: 7 },
+  });
+});
+
+test('explicit adapter factory modes expose guaranteed read capabilities', async () => {
+  const fromObject = createFieldReadsAdapter({
+    src: 'object-values',
+    dst: 'sync-and-async-boxed',
+  })({ amount: 5 });
+  expect(fromObject.amount().sync()).toEqual({ value: 5 });
+  await expect(fromObject.amount().async()).resolves.toEqual({ value: 5 });
+
+  const fromAsync = createFieldReadsAdapter({
+    src: 'async-plain',
+    dst: 'sync-and-async-plain',
+  })<{ amount: number }>({ amount: async () => 7 });
+  await expect(fromAsync.amount().async()).resolves.toBe(7);
+  expect(fromAsync.amount().sync).toBeUndefined();
 });

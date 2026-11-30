@@ -2,14 +2,18 @@
 
 ### Breaking changes
 
-- Plain-value constructors accept raw field values and return plain objects. Boxed constructors accept field results and return a `PojoHost`.
-- Constructor input defaults to `undefined`. Builds with a declared required input now require an argument in TypeScript.
+- The supported TypeScript floor is 4.9.4. The release verifies declarations with an isolated consumer using that compiler.
+- Named build methods accept a request such as `buildSync({ input })` or `buildAsync({ input, options })`. Use `selectOutputFields` for projections. The deprecated positional methods remain available.
+- Constructor builds return partial output types because selection and error collection may omit fields. Use `requireFields` or `requireOutputFields` to validate and narrow required fields. Exact schema projections retain their selected field types.
+- Use `PojoBuildResult` in place of `PojoHost`. The old export aliases the same constructor. Replace the removed `PojoConstructorPropMetadataType` alias with a concrete metadata type or `unknown`.
+- Use the explicit `Plain` and `Boxed` constructor, field, and resolver names. The previous bare constructor and type aliases remain available during migration.
 
 ### Features
 
-- Compose field definitions and select the public fields with `definePojo(...).select(...)`. Each sync or async build gets a fresh cache.
-- Adapt SAS Box acquisition and Val Box snapshots with `fromSasBox` and `fromValBox`. Field factories can take typed services resolved by DI Bag.
-- Boxed results support typed metadata and named variants. Constructor-wide decorators are available through `propsDecorators`.
+- Compose fields with `definePojo` and `definePojoFor`. Inferred base and variant outputs carry independent optionality. Partial projections include ordered field failure diagnostics.
+- Prepared builds preserve sync fallback reuse and retry failed acquisitions. Named errors report dependency cycles, unavailable acquisition modes, and invalid async plain output.
+- Use `fieldDecorators` for the constructor's declared representation. Use the `createField…Adapter` factories for repeat conversions and `decorateFieldResolvers(fields, decorators)` for one-off decoration.
+- Use `fromSasBox` for acquisition and `fromValBoxSnapshot` for snapshot presence. Build results support typed metadata paths and named variants.
 
 # [9.2.0](https://github.com/dany-fedorov/pojo-constructor/compare/v9.1.2...v9.2.0) (2023-02-14)
 

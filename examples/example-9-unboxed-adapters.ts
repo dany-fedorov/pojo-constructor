@@ -1,21 +1,23 @@
-import { PojoConstructorAdapters, PojoConstructorSyncBoxed } from '../src';
+import {
+  createFieldDefinitionsAdapter,
+  PojoConstructorSyncBoxed,
+} from '../src';
 
 type Cfg = {
   b: string;
   a: number;
 };
 
-const ctor = PojoConstructorSyncBoxed.create(
-  null,
-  PojoConstructorAdapters.props({ src: 'sync-unboxed', dst: 'sync' })<Cfg>({
+const ctor = new PojoConstructorSyncBoxed(
+  createFieldDefinitionsAdapter({ src: 'sync-plain', dst: 'sync-boxed' })<Cfg>({
     b() {
       return '123';
     },
-    a(_, { cache }) {
-      const bb = cache.b();
+    a(_, { resolveCached }) {
+      const bb = resolveCached.b();
       return Number(bb);
     },
   }),
 );
 
-console.log(ctor.pojo());
+console.log(ctor.buildSync());

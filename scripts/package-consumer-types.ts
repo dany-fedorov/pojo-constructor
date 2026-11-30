@@ -11,11 +11,21 @@ import {
   constructPojoFromInstanceAsync,
   constructPojoSyncAndAsync,
   constructPojoFromInstance,
+  createFieldReadsAdapter,
+  definePojoFor,
+  fieldFromValue,
+  fromValBoxSnapshot,
+  requireOutputFields,
   definePojo,
   fromSasBox,
   fromValBox,
   type PojoDefinitions,
   type PojoHost,
+  type PojoSchema,
+  type PojoFieldResolver,
+  type PojoFieldResult,
+  type FieldAcquisition,
+  type PojoBuildResult,
 } from 'pojo-constructor';
 
 type Settings = {
@@ -33,7 +43,7 @@ const source: 'service default' | 'tenant policy' | undefined = host.get([
   1,
   'enabled',
 ]).metadata;
-const plain: Promise<{ enabled: boolean }> = new PojoConstructorAsync({
+const plain: Promise<{ enabled?: boolean }> = new PojoConstructorAsync({
   async enabled() {
     return true;
   },
@@ -148,7 +158,11 @@ const projected = definePojo<ProjectionFields, Tenant, Provenance>({
   }),
   optionalUndefined: () => ({ sync: () => ({ value: undefined }) }),
 });
-const budgetProjection = projected.select('budget', 'description', 'present');
+const budgetProjection = projected.selectOutputFields(
+  'budget',
+  'description',
+  'present',
+);
 const budgetHost: PojoHost<
   Pick<ProjectionFields, 'budget' | 'description' | 'present'>,
   Provenance
@@ -164,22 +178,26 @@ budgetHost.get(['policy']);
 // @ts-expect-error The projection requires its declared input.
 budgetProjection.async();
 // @ts-expect-error Numeric field names are not selectable.
-projected.select(7);
+projected.selectOutputFields(7);
 // @ts-expect-error Unknown field names are not selectable.
-projected.select('hidden');
+projected.selectOutputFields('hidden');
 
 declare const fields: ('budget' | 'present')[];
-const dynamicProjection = projected.select(...fields).sync(tenant);
+const dynamicProjection = projected.selectOutputFields(...fields).sync(tenant);
 const dynamicBudget: number | undefined = dynamicProjection.value.budget;
 // @ts-expect-error A dynamic list may omit budget.
 const guaranteedBudget: number = dynamicProjection.value.budget;
 declare const either: 'budget' | 'present';
-const mixedProjection = projected.select('policy', either).sync(tenant);
+const mixedProjection = projected
+  .selectOutputFields('policy', either)
+  .sync(tenant);
 const exactPolicy: number = mixedProjection.value.policy;
 // @ts-expect-error A union key in a single slot may omit budget.
 const unionBudget: number = mixedProjection.value.budget;
 declare const unionOfSelections: ['budget'] | ['present'];
-const unionProjection = projected.select(...unionOfSelections).sync(tenant);
+const unionProjection = projected
+  .selectOutputFields(...unionOfSelections)
+  .sync(tenant);
 // @ts-expect-error A union of tuples may omit budget.
 const tupleBudget: number = unionProjection.value.budget;
 
@@ -203,10 +221,10 @@ definePojo<PresenceFields>({
 });
 // @ts-expect-error Each field in the graph must have a definition.
 definePojo<PresenceFields>({ result: () => ({ sync: () => ({ value: 0 }) }) });
+// @ts-expect-error Projection options do not accept legacy error collection.
 definePojo(
   { budget: () => ({ sync: () => ({ value: 2 }) }) },
   {
-    // @ts-expect-error Projection options do not accept legacy error collection.
     catch: () => undefined,
   },
 );
@@ -229,7 +247,7 @@ const crossLibrary = definePojo<
           { requireValue: true },
         ),
     }),
-}).select('value');
+}).selectOutputFields('value');
 const crossLibraryHost: Promise<
   PojoHost<{ value: number | undefined }, Provenance>
 > = crossLibrary.async();
@@ -244,7 +262,7 @@ const projectedFromOptional = definePojo<{ label?: string; count: number }>({
       value: (await cache.label().async()).value?.length ?? 0,
     }),
   }),
-}).select('count');
+}).selectOutputFields('count');
 const optionalDependency: Promise<PojoHost<{ count: number }>> =
   projectedFromOptional.async();
 
@@ -267,3 +285,82 @@ const asynchronousValue: Promise<number> = promisedSource.async();
 
 // @ts-expect-error An index signature does not specify a finite graph.
 definePojo<Record<string, number>>({ a: () => ({ sync: () => ({}) }) });
+
+async function verifyPartialBuildType() {
+  const result = await budgetProjection.buildPartialAsync({ input: tenant });
+  const optionalBudget: number | undefined = result.value.budget;
+  // @ts-expect-error A partial build can omit even a required field.
+  const requiredBudget: number = result.value.budget;
+  return { optionalBudget, requiredBudget };
+}
+void verifyPartialBuildType;
+
+type ReviewerSchema = { limit: number };
+const resolveLimit: PojoFieldResolver<ReviewerSchema, 'limit'> = () =>
+  limitAcquisition;
+const limitResult: PojoFieldResult<number> = {
+  value: 5,
+  variantOverrides: { trial: { value: 2 } },
+};
+const limitAcquisition: FieldAcquisition<PojoFieldResult<number>> = {
+  sync: () => limitResult,
+};
+const reviewerSchema: PojoSchema<ReviewerSchema> = definePojo<ReviewerSchema>({
+  limit: resolveLimit,
+});
+const builtLimit: PojoBuildResult<ReviewerSchema> = reviewerSchema
+  .selectOutputFields('limit')
+  .buildSync();
+
+const inferredSchema = definePojo({
+  base: () => ({ sync: () => ({ value: 5 }) }),
+  label: () => ({
+    async: async () => ({ value: 'a', variantOverrides: { hidden: {} } }),
+  }),
+  omitted: () => ({ sync: () => ({ metadata: 'no input' }) }),
+  present: () => ({ sync: () => ({ value: undefined }) }),
+});
+const inferredFull = inferredSchema
+  .selectOutputFields('base', 'label', 'omitted', 'present')
+  .buildSync().value;
+const inferredNumber: number = inferredFull.base;
+const inferredOptional: string | undefined = inferredFull.label;
+const inferredPresent: { present: undefined } = inferredFull;
+const labelAlwaysPresent: string = inferredFull.label;
+const hidden = inferredSchema
+  .selectOutputFields('label')
+  .buildSync()
+  .variantNamed('hidden')!;
+// @ts-expect-error A named variant can omit the field.
+const variantLabel: string = hidden.value.label;
+// @ts-expect-error The definition has no such field.
+inferredSchema.selectOutputFields('unknown');
+
+// @ts-expect-error Inference requires a boxed field result.
+definePojo({ malformed: () => ({ sync: () => 3 }) });
+
+const typedInputSchema = definePojoFor<{ amount: number }>()({
+  amount: ({ amount }) => fieldFromValue(amount),
+});
+const typedInputValue: number = typedInputSchema
+  .selectOutputFields('amount')
+  .buildSync({ input: { amount: 6 } }).value.amount;
+const objectReads = createFieldReadsAdapter({
+  src: 'object-values',
+  dst: 'sync-and-async-boxed',
+})({ amount: 6 });
+const readAmount: number = objectReads.amount().sync().value;
+const staticSnapshot: number = fromValBoxSnapshot({
+  value: { present: true, value: 6 },
+  metadata: { present: false },
+  alias: null,
+}).value;
+const checkedOutput: number = requireOutputFields(
+  {} as { amount?: number },
+  'amount',
+).amount;
+const checkedBoxed: number = new PojoConstructorSyncBoxed<{ amount: number }>({
+  amount: () => ({ value: 6 }),
+})
+  .buildSync()
+  .requireFields('amount').value.amount;

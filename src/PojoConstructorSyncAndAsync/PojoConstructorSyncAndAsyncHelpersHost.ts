@@ -1,24 +1,38 @@
 import type {
   PojoConstructorSyncAndAsyncProps,
-  PojoConstructorSyncAndAsyncProxy,
+  PojoConstructorSyncAndAsyncFieldReads,
   PojoConstructorSyncAndAsyncUnboxedProps,
-  PojoConstructorSyncAndAsyncUnboxedProxy,
+  PojoConstructorSyncAndAsyncUnboxedFieldReads,
 } from './PojoConstructorSyncAndAsyncProps';
 
 export class PojoConstructorSyncAndAsyncHelpersHostBase<
   Pojo extends object,
-  CtorInput = undefined,
-  M = unknown,
+  Input = undefined,
+  Metadata = unknown,
 > {
   constructor(
     public readonly constructorName: string,
-    public readonly cache: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput, M>,
-    public readonly proxy: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput, M>,
+    public readonly cache: PojoConstructorSyncAndAsyncFieldReads<
+      Pojo,
+      Input,
+      Metadata
+    >,
+    public readonly proxy: PojoConstructorSyncAndAsyncFieldReads<
+      Pojo,
+      Input,
+      Metadata
+    >,
   ) {}
+
+  readonly buildName = this.constructorName;
+
+  readonly resolveCached = this.cache;
+
+  readonly resolveUncached = this.proxy;
 
   forKey(
     key: Extract<keyof Pojo, string>,
-  ): PojoConstructorSyncAndAsyncHelpersHostForKey<Pojo, CtorInput, M> {
+  ): PojoConstructorSyncAndAsyncHelpersHostForKey<Pojo, Input, Metadata> {
     return new PojoConstructorSyncAndAsyncHelpersHostForKey(
       key,
       this.constructorName,
@@ -30,47 +44,57 @@ export class PojoConstructorSyncAndAsyncHelpersHostBase<
 
 export class PojoConstructorSyncAndAsyncUnboxedHelpersHostBase<
   Pojo extends object,
-  CtorInput = undefined,
+  Input = undefined,
 > {
   constructor(
-    public readonly cache: PojoConstructorSyncAndAsyncUnboxedProxy<
+    public readonly cache: PojoConstructorSyncAndAsyncUnboxedFieldReads<
       Pojo,
-      CtorInput
+      Input
     >,
-    public readonly proxy: PojoConstructorSyncAndAsyncUnboxedProxy<
+    public readonly proxy: PojoConstructorSyncAndAsyncUnboxedFieldReads<
       Pojo,
-      CtorInput
+      Input
     >,
+    public readonly constructorName = 'anonymous',
   ) {}
+
+  readonly buildName = this.constructorName;
+
+  readonly resolveCached = this.cache;
+
+  readonly resolveUncached = this.proxy;
 
   forKey(
     key: Extract<keyof Pojo, string>,
-  ): PojoConstructorSyncAndAsyncUnboxedHelpersHostForKey<Pojo, CtorInput> {
+  ): PojoConstructorSyncAndAsyncUnboxedHelpersHostForKey<Pojo, Input> {
     return new PojoConstructorSyncAndAsyncUnboxedHelpersHostForKey(
       key,
       this.cache,
       this.proxy,
+      this.buildName,
     );
   }
 }
 
 export class PojoConstructorSyncAndAsyncHelpersHostForKey<
   Pojo extends object,
-  CtorInput = undefined,
-  M = unknown,
-> extends PojoConstructorSyncAndAsyncHelpersHostBase<Pojo, CtorInput, M> {
+  Input = undefined,
+  Metadata = unknown,
+> extends PojoConstructorSyncAndAsyncHelpersHostBase<Pojo, Input, Metadata> {
   constructor(
     public readonly key: Extract<keyof Pojo, string>,
     name: string,
-    cache: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput, M>,
-    proxy: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput, M>,
+    cache: PojoConstructorSyncAndAsyncFieldReads<Pojo, Input, Metadata>,
+    proxy: PojoConstructorSyncAndAsyncFieldReads<Pojo, Input, Metadata>,
   ) {
     super(name, cache, proxy);
   }
 
+  readonly fieldName = this.key;
+
   forTarget(
-    target: PojoConstructorSyncAndAsyncProps<Pojo, CtorInput, M>,
-  ): PojoConstructorSyncAndAsyncHelpersHost<Pojo, CtorInput, M> {
+    target: PojoConstructorSyncAndAsyncProps<Pojo, Input, Metadata>,
+  ): PojoConstructorSyncAndAsyncHelpersHost<Pojo, Input, Metadata> {
     return new PojoConstructorSyncAndAsyncHelpersHost(
       target,
       this.key,
@@ -83,61 +107,98 @@ export class PojoConstructorSyncAndAsyncHelpersHostForKey<
 
 export class PojoConstructorSyncAndAsyncUnboxedHelpersHostForKey<
   Pojo extends object,
-  CtorInput = undefined,
-> extends PojoConstructorSyncAndAsyncUnboxedHelpersHostBase<Pojo, CtorInput> {
+  Input = undefined,
+> extends PojoConstructorSyncAndAsyncUnboxedHelpersHostBase<Pojo, Input> {
   constructor(
     public readonly key: Extract<keyof Pojo, string>,
-    cache: PojoConstructorSyncAndAsyncUnboxedProxy<Pojo, CtorInput>,
-    proxy: PojoConstructorSyncAndAsyncUnboxedProxy<Pojo, CtorInput>,
+    cache: PojoConstructorSyncAndAsyncUnboxedFieldReads<Pojo, Input>,
+    proxy: PojoConstructorSyncAndAsyncUnboxedFieldReads<Pojo, Input>,
+    buildName?: string,
   ) {
-    super(cache, proxy);
+    super(cache, proxy, buildName);
   }
 
+  readonly fieldName = this.key;
+
   forTarget(
-    target: PojoConstructorSyncAndAsyncUnboxedProps<Pojo, CtorInput>,
-  ): PojoConstructorSyncAndAsyncUnboxedHelpersHost<Pojo, CtorInput> {
-    return new PojoConstructorSyncAndAsyncUnboxedHelpersHost(
-      target,
-      this.key,
-      this.cache,
-      this.proxy,
-    );
+    target: PojoConstructorSyncAndAsyncUnboxedProps<Pojo, Input>,
+  ): PojoConstructorSyncAndAsyncUnboxedHelpersHost<Pojo, Input> {
+    return createCombinedPlainFieldContext({
+      fieldDefinitions: target,
+      fieldName: this.key,
+      resolveCached: this.cache,
+      resolveUncached: this.proxy,
+      buildName: this.buildName,
+    });
   }
 }
 
 export class PojoConstructorSyncAndAsyncHelpersHost<
   Pojo extends object,
-  CtorInput = undefined,
-  M = unknown,
-> extends PojoConstructorSyncAndAsyncHelpersHostBase<Pojo, CtorInput, M> {
+  Input = undefined,
+  Metadata = unknown,
+> extends PojoConstructorSyncAndAsyncHelpersHostBase<Pojo, Input, Metadata> {
   constructor(
     public readonly target: PojoConstructorSyncAndAsyncProps<
       Pojo,
-      CtorInput,
-      M
+      Input,
+      Metadata
     >,
     public readonly key: Extract<keyof Pojo, string>,
     constructorName: string,
-    cache: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput, M>,
-    proxy: PojoConstructorSyncAndAsyncProxy<Pojo, CtorInput, M>,
+    cache: PojoConstructorSyncAndAsyncFieldReads<Pojo, Input, Metadata>,
+    proxy: PojoConstructorSyncAndAsyncFieldReads<Pojo, Input, Metadata>,
   ) {
     super(constructorName, cache, proxy);
   }
+  readonly fieldDefinitions = this.target;
+
+  readonly fieldName = this.key;
 }
 
 export class PojoConstructorSyncAndAsyncUnboxedHelpersHost<
   Pojo extends object,
-  CtorInput = undefined,
-> extends PojoConstructorSyncAndAsyncUnboxedHelpersHostBase<Pojo, CtorInput> {
+  Input = undefined,
+> extends PojoConstructorSyncAndAsyncUnboxedHelpersHostBase<Pojo, Input> {
   constructor(
     public readonly target: PojoConstructorSyncAndAsyncUnboxedProps<
       Pojo,
-      CtorInput
+      Input
     >,
     public readonly key: Extract<keyof Pojo, string>,
-    cache: PojoConstructorSyncAndAsyncUnboxedProxy<Pojo, CtorInput>,
-    proxy: PojoConstructorSyncAndAsyncUnboxedProxy<Pojo, CtorInput>,
+    cache: PojoConstructorSyncAndAsyncUnboxedFieldReads<Pojo, Input>,
+    proxy: PojoConstructorSyncAndAsyncUnboxedFieldReads<Pojo, Input>,
+    buildName?: string,
   ) {
-    super(cache, proxy);
+    super(cache, proxy, buildName);
   }
+  readonly fieldDefinitions = this.target;
+
+  readonly fieldName = this.key;
+}
+
+export function createCombinedPlainFieldContext<
+  Pojo extends object,
+  Input,
+>(context: {
+  fieldDefinitions: PojoConstructorSyncAndAsyncUnboxedProps<Pojo, Input>;
+  fieldName: Extract<keyof Pojo, string>;
+  resolveCached: PojoConstructorSyncAndAsyncUnboxedFieldReads<Pojo, Input>;
+  resolveUncached: PojoConstructorSyncAndAsyncUnboxedFieldReads<Pojo, Input>;
+  buildName: string;
+}): PojoConstructorSyncAndAsyncUnboxedHelpersHost<Pojo, Input> {
+  const {
+    fieldDefinitions,
+    fieldName,
+    resolveCached,
+    resolveUncached,
+    buildName,
+  } = context;
+  return new PojoConstructorSyncAndAsyncUnboxedHelpersHost(
+    fieldDefinitions,
+    fieldName,
+    resolveCached,
+    resolveUncached,
+    buildName,
+  );
 }

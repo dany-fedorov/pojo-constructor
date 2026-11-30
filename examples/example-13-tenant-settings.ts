@@ -34,21 +34,21 @@ function setting<T>(
 }
 
 const effectiveSettings = {
-  requestBudget: (_, { cache }) => ({
+  requestBudget: (_, { resolveCached }) => ({
     async: async () => {
-      const { value: policy } = await cache.tenantPolicy().async();
+      const { value: policy } = await resolveCached.tenantPolicy().async();
       return setting(policy.requestBudget, defaults.requestBudget);
     },
   }),
-  enabledTools: (_, { cache }) => ({
+  enabledTools: (_, { resolveCached }) => ({
     async: async () => {
-      const { value: policy } = await cache.tenantPolicy().async();
+      const { value: policy } = await resolveCached.tenantPolicy().async();
       return setting(policy.enabledTools, defaults.enabledTools);
     },
   }),
-  auditLogging: (_, { cache }) => ({
+  auditLogging: (_, { resolveCached }) => ({
     async: async () => {
-      const { value: policy } = await cache.tenantPolicy().async();
+      const { value: policy } = await resolveCached.tenantPolicy().async();
       return setting(policy.auditLogging, defaults.auditLogging);
     },
   }),
@@ -66,7 +66,7 @@ function createSettingsConstructor(loadPolicy: LoadPolicy) {
   return definePojo<All, Tenant, Source>(
     { ...tenantPolicyFields(loadPolicy), ...effectiveSettings },
     { concurrency: 3 },
-  ).select('requestBudget', 'enabledTools', 'auditLogging');
+  ).selectOutputFields('auditLogging', 'enabledTools', 'requestBudget');
 }
 
 async function main() {
@@ -78,8 +78,8 @@ async function main() {
 
   for (const tenant of ['acme', 'birch'] as const) {
     const before = reads;
-    const result = await settings.async(tenant);
-    const requestBudget = result.get(['requestBudget']);
+    const result = await settings.buildAsync({ input: tenant });
+    const requestBudget = result.requireFieldAt(['requestBudget']);
     const policyReads = reads - before;
     if (policyReads !== 1) {
       throw new Error(
