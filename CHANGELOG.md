@@ -1,3 +1,17 @@
+## 11.0.0
+
+### Explain a field value
+
+- Install the shared `pojoModule` in a DI Bag host. Compose reusable field handles into a typed projection and inject the projection into other services.
+- Follow `result.explain(path)` from a selected field to the evaluations it consulted. Each read refers to a build-local ID. Successful and omitted fields preserve their rule's JSON evidence after the bag closes.
+- Use `buildPartial` for ordered errors and surviving fields. A rule can compose another projection and preserve its nested paths.
+
+### Breaking changes
+
+- DI Bag 0.5.2 or a compatible 0.5.x release is a required peer dependency. The supported compiler floor is strict TypeScript 6.0.3.
+- The public API now uses DI Bag modules, field handles, and async projections. This major removes `definePojo`, the constructor families, synchronous and prepared builds, and the class helpers.
+- `result.explain(path)` exposes field provenance. This major removes v10 field metadata and path helpers, named variant overlays, mode adapters, and constructor decorators.
+
 ## 10.0.0
 
 ### Breaking changes

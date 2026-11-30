@@ -1,4 +1,5 @@
 {
+  "$schema": "https://typedoc.org/schema.json",
   "name": "POJO Constructor",
   "entryPoints": [
     "src/index.ts"
@@ -11,43 +12,11 @@
     "GitHub": "https://github.com/dany-fedorov/pojo-constructor",
     "npm": "https://www.npmjs.com/package/pojo-constructor"
   },
+  "excludeInternal": true,
   "intentionallyNotExported": [
-    "PojoConstructorAsyncOptions.ts:AsyncOptionsFor",
-    "PojoConstructorSyncOptions.ts:SyncOptionsFor",
-    "PojoConstructorSyncAndAsyncOptions.ts:SyncAndAsyncOptionsFor",
-    "PojoConstructorDecorators.ts:FieldMethodKeys",
-    "PojoConstructorDecorators.ts:FieldMethodAt",
-    "PojoConstructorAdapters.ts:InternalMode",
-    "PojoConstructorAdapters.ts:SchemaPropAdapterFunction",
-    "PojoConstructorAdapters.ts:InternalFieldMode",
-    "PojoConstructorAdapters.ts:SyncOnlyMode",
-    "PojoConstructorAdapters.ts:explicitFieldModes",
-    "PojoConstructorSyncAndAsyncProps.ts:FieldChannels",
-    "UnboxedConstructors.ts:AsyncPlainOutput",
-    "UnboxedConstructors.ts:AsyncCombinedPlainOutput",
-    "PojoHost.ts:MetadataAtPath",
-    "PojoPath.ts:NestedPath",
-    "PojoPath.ts:PropertyValue",
-    "PojoConstructorAdapters.ts:ConstructorByMode",
-    "PojoConstructorAdapters.ts:Destination",
-    "PojoConstructorAdapters.ts:PlainExtras",
-    "PojoConstructorAdapters.ts:PropFnByMode",
-    "PojoConstructorAdapters.ts:PropsByMode",
-    "PojoConstructorAdapters.ts:ProxyByMode",
-    "PojoConstructorAdapters.ts:AdaptedReadMap",
-    "CompanionAdapters.ts:Presence",
-    "CompanionAdapters.ts:SnapshotChannel",
-    "CompanionAdapters.ts:SasBoxModes",
-    "definePojo.ts:FiniteInferredDefinitions",
-    "definePojo.ts:InferredSchema",
-    "definePojo.ts:InputResolvers",
-    "definePojo.ts:InferredFieldDefinitions",
-    "definePojo.ts:BuildInput",
-    "definePojo.ts:DefinitionHelpers",
-    "definePojo.ts:DefinitionResult",
-    "definePojo.ts:FieldKey",
-    "fieldSelection.ts:GuaranteedKeys",
-    "definePojo.ts:OpenKey",
-    "definePojo.ts:Projection"
+    "field.ts:Resolver",
+    "projection.ts:Getters",
+    "projection.ts:Projected",
+    "projection.ts:Selection"
   ]
 }

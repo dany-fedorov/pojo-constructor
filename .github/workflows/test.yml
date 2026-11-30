@@ -17,9 +17,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npx --no-install tsc --noEmit
+      - run: npm run build
       - run: npm run test-ci -- --runInBand
-      - run: npm run ts-file -- ./examples/example-13-tenant-settings.ts
       - run: npm run test:package
         env:
           VERIFIED_PACKAGE_DIR: ${{ runner.temp }}/verified-package
