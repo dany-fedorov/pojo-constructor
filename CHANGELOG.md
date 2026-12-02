@@ -1,3 +1,9 @@
+## 11.0.1
+
+- Preserve compatibility with DI Bag 0.5.2 and verify the package against 0.5.3.
+- Build with TypeScript 7.0.2 and keep testing consumers with TypeScript 6.0.3.
+- Refresh the build dependencies and add a dry-run check for npm trusted publishing.
+
 ## 11.0.0
 
 ### Explain a field value
